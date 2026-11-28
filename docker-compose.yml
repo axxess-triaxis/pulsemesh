@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: pulsemesh
       POSTGRES_PASSWORD: ${PULSEMESH_LOCAL_DB_PASSWORD:-pulsemesh-local-only}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
   redis:
     image: redis:8-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -39,8 +39,8 @@ services:
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
     ports:
-      - "19092:19092"
-      - "8081:8081"
+      - "127.0.0.1:19092:19092"
+      - "127.0.0.1:8081:8081"
     healthcheck:
       test: ["CMD", "rpk", "cluster", "health", "--brokers=localhost:9092"]
       interval: 10s
@@ -53,9 +53,9 @@ services:
     volumes:
       - ./infra/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - "4317:4317"
-      - "4318:4318"
-      - "8889:8889"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:8889:8889"
 
   api:
     build:
@@ -70,7 +70,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,9 +83,10 @@ services:
     build:
       context: apps/web
     ports:
-      - "4200:4200"
+      - "127.0.0.1:4200:8080"
     depends_on:
       - api
+      - live-gateway
 
   live-gateway:
     build:
@@ -98,7 +99,7 @@ services:
       REDIS_ADDR: redis:6379
       ALLOWED_ORIGINS: http://localhost:4200
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     depends_on:
       redpanda:
         condition: service_healthy
@@ -124,7 +125,7 @@ services:
       AI_MODE: deterministic-demo
       OTEL_SERVICE_NAME: pulsemesh-ai
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
 volumes:
   postgres-data:

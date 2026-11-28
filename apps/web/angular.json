@@ -30,6 +30,12 @@
         },
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
+          "options": {
+            "proxyConfig": "proxy.conf.json",
+            "headers": {
+              "Access-Control-Allow-Origin": "http://localhost:4200"
+            }
+          },
           "configurations": {
             "production": { "buildTarget": "control-room:build:production" },
             "development": { "buildTarget": "control-room:build" }
