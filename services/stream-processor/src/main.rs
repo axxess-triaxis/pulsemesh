@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn dead_letter_payload_is_bounded_for_large_input() {
         let payload = vec![b'\\'; MAX_RAW_PAYLOAD_BYTES * 10];
-        let (_, rejected) = dead_letter_event(
+        let (_, _, _, rejected) = dead_letter_events(
             "pulsemesh.incidents.v1",
             0,
             42,
@@ -123,38 +123,62 @@ mod tests {
 
     #[test]
     fn generated_rejection_contains_all_contract_fields() {
-        let (_, rejected) = dead_letter_event("source", 0, 7, "malformed", b"bad");
-        let event: serde_json::Value = serde_json::from_str(&rejected).unwrap();
-        let payload = event["payload"].as_object().unwrap();
+        let (_, legacy, _, current) = dead_letter_events("source", 0, 7, "malformed", b"bad");
+        let legacy: serde_json::Value = serde_json::from_str(&legacy).unwrap();
+        let current: serde_json::Value = serde_json::from_str(&current).unwrap();
 
-        assert_eq!(event["eventType"], "incident.rejected");
-        assert_eq!(event["schemaVersion"], 1);
-        assert!(event["eventId"].as_str().is_some());
-        assert!(event["occurredAt"].as_str().is_some());
-        assert!(event["correlationId"].as_str().is_some());
-        assert_eq!(payload["rawPayloadBytes"], 3);
-        assert_eq!(payload["rawPayloadTruncated"], false);
-        assert!(payload.contains_key("sourceTopic"));
-        assert!(payload.contains_key("sourcePartition"));
-        assert!(payload.contains_key("sourceOffset"));
-        assert!(payload.contains_key("error"));
-        assert!(payload.contains_key("rawPayload"));
+        assert_eq!(legacy["eventType"], "incident.rejected");
+        assert_eq!(legacy["schemaVersion"], 1);
+        assert!(legacy["eventId"].as_str().is_some());
+        assert!(legacy["payload"].get("rawPayloadBytes").is_none());
+        assert_eq!(current["eventType"], "incident.rejected");
+        assert_eq!(current["schemaVersion"], 2);
+        assert!(current["eventId"].as_str().is_some());
+        assert_eq!(current["payload"]["rawPayloadBytes"], 3);
+        assert_eq!(current["payload"]["rawPayloadTruncated"], false);
+        assert_eq!(current["payload"]["sourceTopic"], "source");
+        assert_eq!(current["payload"]["sourcePartition"], 0);
+        assert_eq!(current["payload"]["sourceOffset"], 7);
+        assert_eq!(current["payload"]["error"], "malformed");
+        assert_eq!(current["payload"]["rawPayload"], "bad");
     }
 }
 
-fn dead_letter_event(topic: &str, partition: i32, offset: i64, error: &str, payload: &[u8]) -> (String, String) {
+fn dead_letter_events(
+    topic: &str,
+    partition: i32,
+    offset: i64,
+    error: &str,
+    payload: &[u8],
+) -> (String, String, String, String) {
     let source_position = format!("{topic}/{partition}/{offset}");
-    let event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, source_position.as_bytes());
+    let legacy_event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, source_position.as_bytes());
+    let current_position = format!("{source_position}/v2");
+    let current_event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, current_position.as_bytes());
     let raw_payload_len = payload.len();
     let raw_payload = if raw_payload_len > MAX_RAW_PAYLOAD_BYTES {
         String::from_utf8_lossy(&payload[..MAX_RAW_PAYLOAD_BYTES]).into_owned()
     } else {
         String::from_utf8_lossy(payload).into_owned()
     };
-    let event = serde_json::json!({
-        "eventId": event_id,
+    let legacy_event = serde_json::json!({
+        "eventId": legacy_event_id,
         "eventType": "incident.rejected",
         "schemaVersion": 1,
+        "occurredAt": Utc::now(),
+        "correlationId": source_position.clone(),
+        "payload": {
+            "sourceTopic": topic,
+            "sourcePartition": partition,
+            "sourceOffset": offset,
+            "error": error,
+            "rawPayload": raw_payload.clone()
+        }
+    });
+    let current_event = serde_json::json!({
+        "eventId": current_event_id,
+        "eventType": "incident.rejected",
+        "schemaVersion": 2,
         "occurredAt": Utc::now(),
         "correlationId": source_position,
         "payload": {
@@ -167,7 +191,12 @@ fn dead_letter_event(topic: &str, partition: i32, offset: i64, error: &str, payl
             "rawPayloadTruncated": raw_payload_len > MAX_RAW_PAYLOAD_BYTES
         }
     });
-    (event_id.to_string(), event.to_string())
+    (
+        legacy_event_id.to_string(),
+        legacy_event.to_string(),
+        current_event_id.to_string(),
+        current_event.to_string(),
+    )
 }
 
 async fn publish(
@@ -204,18 +233,28 @@ async fn publish_bytes(
 
 async fn publish_rejection_or_quarantine(
     producer: &FutureProducer,
-    dead_letter_topic: &str,
-    key: &str,
-    rejected: &str,
+    legacy_dead_letter_topic: &str,
+    current_dead_letter_topic: &str,
+    legacy_key: &str,
+    legacy_rejected: &str,
+    current_key: &str,
+    current_rejected: &str,
     payload: &[u8],
     quarantine_original: bool,
 ) -> Result<(), KafkaError> {
-    let quarantine_topic = format!("{dead_letter_topic}.quarantine");
-    if publish(producer, dead_letter_topic, key, rejected).await.is_err() {
-        return publish_bytes(producer, &quarantine_topic, key, payload).await;
-    }
-    if quarantine_original {
-        publish_bytes(producer, &quarantine_topic, key, payload).await?;
+    let quarantine_topic = format!("{legacy_dead_letter_topic}.quarantine");
+    let legacy_quarantined = if publish(producer, legacy_dead_letter_topic, legacy_key, legacy_rejected)
+        .await
+        .is_err()
+    {
+        publish_bytes(producer, &quarantine_topic, legacy_key, payload).await?;
+        true
+    } else {
+        false
+    };
+    publish(producer, current_dead_letter_topic, current_key, current_rejected).await?;
+    if quarantine_original && !legacy_quarantined {
+        publish_bytes(producer, &quarantine_topic, current_key, payload).await?;
     }
     Ok(())
 }
@@ -250,7 +289,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input_topic = required_env("INPUT_TOPIC", "pulsemesh.incidents.v1");
     let output_topic = required_env("OUTPUT_TOPIC", "pulsemesh.incidents.validated.v1");
     let dead_letter_topic = required_env("DEAD_LETTER_TOPIC", "pulsemesh.incidents.invalid.v1");
+    let current_dead_letter_topic = required_env("DEAD_LETTER_TOPIC_V2", "pulsemesh.incidents.invalid.v2");
     let group = required_env("CONSUMER_GROUP", "pulsemesh-stream-processor");
+    if dead_letter_topic == current_dead_letter_topic {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "DEAD_LETTER_TOPIC and DEAD_LETTER_TOPIC_V2 must be different",
+        )
+        .into());
+    }
 
     let consumer: StreamConsumer = ClientConfig::new()
         .set("bootstrap.servers", &brokers)
@@ -288,7 +335,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let event = match parsed {
             Ok(event) => event,
             Err(error) => {
-                let (dead_letter_key, rejected) = dead_letter_event(
+                let (legacy_key, legacy_rejected, current_key, current_rejected) = dead_letter_events(
                     &input_topic,
                     message.partition(),
                     message.offset(),
@@ -298,8 +345,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 publish_rejection_or_quarantine(
                     &producer,
                     &dead_letter_topic,
-                    &dead_letter_key,
-                    &rejected,
+                    &current_dead_letter_topic,
+                    &legacy_key,
+                    &legacy_rejected,
+                    &current_key,
+                    &current_rejected,
                     payload,
                     payload.len() > MAX_RAW_PAYLOAD_BYTES,
                 ).await?;
@@ -308,7 +358,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
         if let Err(error) = validate(&event) {
-            let (dead_letter_key, rejected) = dead_letter_event(
+            let (legacy_key, legacy_rejected, current_key, current_rejected) = dead_letter_events(
                 &input_topic,
                 message.partition(),
                 message.offset(),
@@ -318,8 +368,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             publish_rejection_or_quarantine(
                 &producer,
                 &dead_letter_topic,
-                &dead_letter_key,
-                &rejected,
+                &current_dead_letter_topic,
+                &legacy_key,
+                &legacy_rejected,
+                &current_key,
+                &current_rejected,
                 payload,
                 payload.len() > MAX_RAW_PAYLOAD_BYTES,
             ).await?;

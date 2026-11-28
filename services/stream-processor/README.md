@@ -1,11 +1,14 @@
 # Stream processor
 
 The Rust consumer validates incident-submitted v1 envelopes, sends malformed
-or unsupported records to `pulsemesh.incidents.invalid.v1` using the
-`incident-rejected.v1` contract, and publishes accepted events to
-`pulsemesh.incidents.validated.v1`. It commits the input after a downstream
-publish acknowledgement; broker redelivery can still occur and consumers must
-be idempotent.
+or unsupported records to both `pulsemesh.incidents.invalid.v1` and
+`pulsemesh.incidents.invalid.v2`, and publishes accepted events to
+`pulsemesh.incidents.validated.v1`. The v1 rejection event preserves the
+original contract; v2 adds raw payload byte count and truncation metadata.
+Consumers can migrate to v2 while v1 remains available. The v2 topic can be
+overridden with `DEAD_LETTER_TOPIC_V2`. The processor commits the input after
+downstream publish acknowledgements; broker redelivery can still occur and
+consumers must be idempotent.
 
 The initial validator checks envelope version, required fields, lengths, and
 enum values in code. The JSON Schema contracts in `contracts/events` remain the

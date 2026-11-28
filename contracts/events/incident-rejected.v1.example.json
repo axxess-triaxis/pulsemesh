@@ -9,8 +9,6 @@
     "sourcePartition": 0,
     "sourceOffset": 7,
     "error": "unsupported event type or schema version",
-    "rawPayload": "{\"eventType\":\"incident.submitted\",\"schemaVersion\":2}",
-    "rawPayloadBytes": 52,
-    "rawPayloadTruncated": false
+    "rawPayload": "{\"eventType\":\"incident.submitted\",\"schemaVersion\":2}"
   }
 }
