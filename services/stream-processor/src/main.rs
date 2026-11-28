@@ -46,8 +46,16 @@ fn quarantine_topic_for(dead_letter_topic: &str) -> String {
     format!("{dead_letter_topic}.quarantine")
 }
 
-fn v2_topic_is_separate(legacy_topic: &str, v2_topic: &str) -> bool {
-    v2_topic != legacy_topic && v2_topic != quarantine_topic_for(legacy_topic)
+fn v2_topic_is_separate(
+    legacy_topic: &str,
+    v2_topic: &str,
+    input_topic: &str,
+    output_topic: &str,
+) -> bool {
+    v2_topic != legacy_topic
+        && v2_topic != quarantine_topic_for(legacy_topic)
+        && v2_topic != input_topic
+        && v2_topic != output_topic
 }
 
 fn validate(event: &IncidentEvent) -> Result<(), &'static str> {
@@ -158,13 +166,37 @@ mod tests {
     }
 
     #[test]
-    fn v2_topic_cannot_be_legacy_or_quarantine_topic() {
-        assert!(!v2_topic_is_separate("rejected.v1", "rejected.v1"));
+    fn v2_topic_cannot_collide_with_reserved_topics() {
         assert!(!v2_topic_is_separate(
             "rejected.v1",
-            "rejected.v1.quarantine"
+            "rejected.v1",
+            "submitted",
+            "validated"
         ));
-        assert!(v2_topic_is_separate("rejected.v1", "rejected.v2"));
+        assert!(!v2_topic_is_separate(
+            "rejected.v1",
+            "rejected.v1.quarantine",
+            "submitted",
+            "validated"
+        ));
+        assert!(!v2_topic_is_separate(
+            "rejected.v1",
+            "submitted",
+            "submitted",
+            "validated"
+        ));
+        assert!(!v2_topic_is_separate(
+            "rejected.v1",
+            "validated",
+            "submitted",
+            "validated"
+        ));
+        assert!(v2_topic_is_separate(
+            "rejected.v1",
+            "rejected.v2",
+            "submitted",
+            "validated"
+        ));
     }
 
     #[test]
@@ -369,10 +401,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dead_letter_topic = required_env("DEAD_LETTER_TOPIC", "pulsemesh.incidents.invalid.v1");
     let current_dead_letter_topic = required_env("DEAD_LETTER_TOPIC_V2", "pulsemesh.incidents.invalid.v2");
     let group = required_env("CONSUMER_GROUP", "pulsemesh-stream-processor");
-    if !v2_topic_is_separate(&dead_letter_topic, &current_dead_letter_topic) {
+    if !v2_topic_is_separate(
+        &dead_letter_topic,
+        &current_dead_letter_topic,
+        &input_topic,
+        &output_topic,
+    ) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "DEAD_LETTER_TOPIC_V2 must differ from DEAD_LETTER_TOPIC and its quarantine topic",
+            "DEAD_LETTER_TOPIC_V2 must differ from DEAD_LETTER_TOPIC, its quarantine topic, INPUT_TOPIC, and OUTPUT_TOPIC",
         )
         .into());
     }
