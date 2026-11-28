@@ -15,6 +15,10 @@
 - **Python AI service** fails closed when tenant-scoped retrieval evidence is
   not available; it does not generate unsupported recommendations or perform
   actions.
+- **Web delivery** serves the Angular production build from an unprivileged
+  Nginx container. Local Compose routes `/api` to the API and `/ws` to the
+  gateway on the same origin; the production load balancer will route those
+  paths directly to their services.
 
 ## Incident submission flow
 

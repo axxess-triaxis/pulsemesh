@@ -74,6 +74,8 @@ versioned event through a durable outbox to a Kafka-compatible broker.
 
 ## Milestone 7 — delivery foundations
 
+- [x] Build a production Angular image that serves static assets as non-root
+  and uses same-origin API/WebSocket paths.
 - [ ] Add production-grade multi-stage images and non-root runtime users for all
   services.
 - [ ] Add Kubernetes manifests and Helm values with probes, resource requests,

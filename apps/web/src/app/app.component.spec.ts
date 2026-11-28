@@ -20,7 +20,7 @@ describe('AppComponent', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
 
-    http.expectOne('http://localhost:8080/api/v1/incidents').flush([]);
+    http.expectOne('/api/v1/incidents').flush([]);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('No incidents yet');
@@ -30,12 +30,12 @@ describe('AppComponent', () => {
     const fixture = TestBed.createComponent(AppComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
-    http.expectOne('http://localhost:8080/api/v1/incidents').flush([]);
+    http.expectOne('/api/v1/incidents').flush([]);
     component.title = 'Synthetic incident';
     component.description = 'No real incident data.';
 
     component.submitIncident();
-    const request = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const request = http.expectOne('/api/v1/incidents');
     expect(request.request.method).toBe('POST');
     request.flush({
       id: 'incident-1',
@@ -54,12 +54,12 @@ describe('AppComponent', () => {
     const fixture = TestBed.createComponent(AppComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
-    const initialLoad = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const initialLoad = http.expectOne('/api/v1/incidents');
 
     component.title = 'Submission during refresh';
     component.description = 'The refresh started before this submission.';
     component.submitIncident();
-    const submission = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const submission = http.expectOne('/api/v1/incidents');
     const savedIncident = {
       id: 'incident-1',
       title: 'Submission during refresh',
@@ -79,10 +79,10 @@ describe('AppComponent', () => {
     const fixture = TestBed.createComponent(AppComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
-    const olderLoad = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const olderLoad = http.expectOne('/api/v1/incidents');
 
     component.loadIncidents();
-    const newerLoad = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const newerLoad = http.expectOne('/api/v1/incidents');
     const newIncident = {
       id: 'incident-new',
       title: 'Newest feed',

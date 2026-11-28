@@ -20,7 +20,7 @@ interface Incident {
 })
 export class AppComponent implements OnInit {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:8080/api/v1/incidents';
+  private readonly apiUrl = '/api/v1/incidents';
 
   readonly incidents = signal<Incident[]>([]);
   readonly loading = signal(false);

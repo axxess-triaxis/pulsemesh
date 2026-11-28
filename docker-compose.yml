@@ -83,9 +83,10 @@ services:
     build:
       context: apps/web
     ports:
-      - "127.0.0.1:4200:4200"
+      - "127.0.0.1:4200:8080"
     depends_on:
       - api
+      - live-gateway
 
   live-gateway:
     build:
