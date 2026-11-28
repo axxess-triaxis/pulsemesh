@@ -122,6 +122,18 @@ mod tests {
     }
 
     #[test]
+    fn legacy_rejection_preserves_full_payload() {
+        let payload = vec![b'x'; MAX_RAW_PAYLOAD_BYTES + 1];
+        let (_, legacy, _, _) = dead_letter_events("source", 0, 7, "malformed", &payload);
+        let legacy: serde_json::Value = serde_json::from_str(&legacy).unwrap();
+
+        assert_eq!(
+            legacy["payload"]["rawPayload"].as_str().unwrap().len(),
+            payload.len()
+        );
+    }
+
+    #[test]
     fn generated_rejection_contains_all_contract_fields() {
         let (_, legacy, _, current) = dead_letter_events("source", 0, 7, "malformed", b"bad");
         let legacy: serde_json::Value = serde_json::from_str(&legacy).unwrap();
@@ -156,7 +168,8 @@ fn dead_letter_events(
     let current_position = format!("{source_position}/v2");
     let current_event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, current_position.as_bytes());
     let raw_payload_len = payload.len();
-    let raw_payload = if raw_payload_len > MAX_RAW_PAYLOAD_BYTES {
+    let legacy_raw_payload = String::from_utf8_lossy(payload).into_owned();
+    let current_raw_payload = if raw_payload_len > MAX_RAW_PAYLOAD_BYTES {
         String::from_utf8_lossy(&payload[..MAX_RAW_PAYLOAD_BYTES]).into_owned()
     } else {
         String::from_utf8_lossy(payload).into_owned()
@@ -172,7 +185,7 @@ fn dead_letter_events(
             "sourcePartition": partition,
             "sourceOffset": offset,
             "error": error,
-            "rawPayload": raw_payload.clone()
+            "rawPayload": legacy_raw_payload
         }
     });
     let current_event = serde_json::json!({
@@ -186,7 +199,7 @@ fn dead_letter_events(
             "sourcePartition": partition,
             "sourceOffset": offset,
             "error": error,
-            "rawPayload": raw_payload,
+            "rawPayload": current_raw_payload,
             "rawPayloadBytes": raw_payload_len,
             "rawPayloadTruncated": raw_payload_len > MAX_RAW_PAYLOAD_BYTES
         }
