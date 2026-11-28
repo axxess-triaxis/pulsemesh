@@ -42,6 +42,14 @@ fn required_env(key: &str, fallback: &str) -> String {
     env::var(key).unwrap_or_else(|_| fallback.to_owned())
 }
 
+fn quarantine_topic_for(dead_letter_topic: &str) -> String {
+    format!("{dead_letter_topic}.quarantine")
+}
+
+fn v2_topic_is_separate(legacy_topic: &str, v2_topic: &str) -> bool {
+    v2_topic != legacy_topic && v2_topic != quarantine_topic_for(legacy_topic)
+}
+
 fn validate(event: &IncidentEvent) -> Result<(), &'static str> {
     if event.event_type != "incident.submitted" || event.schema_version != 1 {
         return Err("unsupported event type or schema version");
@@ -147,6 +155,26 @@ mod tests {
         assert!(bounded_error.len() <= MAX_REJECTION_ERROR_BYTES);
         assert!(bounded_error.ends_with("...[truncated]"));
         assert!(serde_json::to_vec(&current).unwrap().len() < 1024 * 1024);
+    }
+
+    #[test]
+    fn v2_topic_cannot_be_legacy_or_quarantine_topic() {
+        assert!(!v2_topic_is_separate("rejected.v1", "rejected.v1"));
+        assert!(!v2_topic_is_separate(
+            "rejected.v1",
+            "rejected.v1.quarantine"
+        ));
+        assert!(v2_topic_is_separate("rejected.v1", "rejected.v2"));
+    }
+
+    #[test]
+    fn only_oversized_legacy_rejections_fall_back_to_quarantine() {
+        assert!(is_message_too_large_error(&KafkaError::MessageProduction(
+            RDKafkaErrorCode::MessageSizeTooLarge
+        )));
+        assert!(!is_message_too_large_error(&KafkaError::MessageProduction(
+            RDKafkaErrorCode::BrokerTransportFailure
+        )));
     }
 
     #[test]
@@ -285,21 +313,28 @@ async fn publish_rejection_or_quarantine(
     payload: &[u8],
     quarantine_original: bool,
 ) -> Result<(), KafkaError> {
-    let quarantine_topic = format!("{legacy_dead_letter_topic}.quarantine");
-    let legacy_quarantined = if publish(producer, legacy_dead_letter_topic, legacy_key, legacy_rejected)
-        .await
-        .is_err()
-    {
-        publish_bytes(producer, &quarantine_topic, legacy_key, payload).await?;
-        true
-    } else {
-        false
+    let quarantine_topic = quarantine_topic_for(legacy_dead_letter_topic);
+    let legacy_quarantined = match publish(producer, legacy_dead_letter_topic, legacy_key, legacy_rejected).await {
+        Ok(()) => false,
+        Err(error) if is_message_too_large_error(&error) => {
+            publish_bytes(producer, &quarantine_topic, legacy_key, payload).await?;
+            true
+        }
+        Err(error) => return Err(error),
     };
     publish(producer, current_dead_letter_topic, current_key, current_rejected).await?;
     if quarantine_original && !legacy_quarantined {
         publish_bytes(producer, &quarantine_topic, current_key, payload).await?;
     }
     Ok(())
+}
+
+fn is_message_too_large_error(error: &KafkaError) -> bool {
+    matches!(
+        error,
+        KafkaError::MessageProduction(RDKafkaErrorCode::MessageSizeTooLarge)
+            | KafkaError::Global(RDKafkaErrorCode::MessageSizeTooLarge)
+    )
 }
 
 fn is_transient_receive_error(error: &KafkaError) -> bool {
@@ -334,10 +369,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dead_letter_topic = required_env("DEAD_LETTER_TOPIC", "pulsemesh.incidents.invalid.v1");
     let current_dead_letter_topic = required_env("DEAD_LETTER_TOPIC_V2", "pulsemesh.incidents.invalid.v2");
     let group = required_env("CONSUMER_GROUP", "pulsemesh-stream-processor");
-    if dead_letter_topic == current_dead_letter_topic {
+    if !v2_topic_is_separate(&dead_letter_topic, &current_dead_letter_topic) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "DEAD_LETTER_TOPIC and DEAD_LETTER_TOPIC_V2 must be different",
+            "DEAD_LETTER_TOPIC_V2 must differ from DEAD_LETTER_TOPIC and its quarantine topic",
         )
         .into());
     }
