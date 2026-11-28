@@ -19,10 +19,12 @@ if (!isDevelopment)
     var audience = builder.Configuration["Authentication:Audience"];
     var tenantClaim = builder.Configuration["Authentication:TenantClaim"] ?? "tenant_id";
     var tokenUse = builder.Configuration["Authentication:TokenUse"];
-    if (string.IsNullOrWhiteSpace(authority) || string.IsNullOrWhiteSpace(audience))
+    if (string.IsNullOrWhiteSpace(authority)
+        || string.IsNullOrWhiteSpace(audience)
+        || string.IsNullOrWhiteSpace(tokenUse))
     {
         throw new InvalidOperationException(
-            "Authentication:Authority and Authentication:Audience must be configured outside Development.");
+            "Authentication:Authority, Authentication:Audience, and Authentication:TokenUse must be configured outside Development.");
     }
 
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

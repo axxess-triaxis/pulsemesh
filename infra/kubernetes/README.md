@@ -7,10 +7,12 @@ references, and environment-specific storage/broker dependencies.
 
 The API deployment runs outside Development and intentionally fails closed
 without JWT configuration. Set `authentication.authority` and
-`authentication.audience` in a private environment values file, and set
+`authentication.audience` in a private environment values file. Also set
+`authentication.tokenUse` to the expected `token_use` claim value; this is
+required so an ID token cannot satisfy the API's audience check. Set
 `authentication.tenantClaim` to the verified tenant claim. For Cognito access
-tokens, also set `authentication.tokenUse: access`. Do not commit credentials
-or expose the development tenant header.
+tokens, use `authentication.tokenUse: access`. Do not commit credentials or
+expose the development tenant header.
 
-The existing Helm release named `pulsemesh` retains its original immutable API
-Deployment selector; other release names use release-scoped selectors.
+The existing Helm release named `pulsemesh` retains its original API Deployment
+and Service selectors; other release names use release-scoped selectors.

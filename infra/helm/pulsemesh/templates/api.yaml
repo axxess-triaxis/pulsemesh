@@ -47,10 +47,8 @@ spec:
               value: {{ .Values.authentication.audience | quote }}
             - name: Authentication__TenantClaim
               value: {{ .Values.authentication.tenantClaim | quote }}
-            {{- if .Values.authentication.tokenUse }}
             - name: Authentication__TokenUse
-              value: {{ .Values.authentication.tokenUse | quote }}
-            {{- end }}
+              value: {{ required "authentication.tokenUse is required" .Values.authentication.tokenUse | quote }}
             - name: ConnectionStrings__Postgres
               valueFrom:
                 secretKeyRef:
@@ -91,7 +89,9 @@ spec:
   type: {{ .Values.api.service.type }}
   selector:
     app.kubernetes.io/name: {{ include "pulsemesh.fullname" . }}
+    {{- if ne .Release.Name "pulsemesh" }}
     app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- end }}
     app.kubernetes.io/component: api
   ports:
     - name: http

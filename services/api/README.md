@@ -14,12 +14,11 @@ event ID.
 - `/health/ready`: PostgreSQL readiness
 
 In `Development`, `X-Tenant-Id` is an untrusted local selector. In every other
-environment, startup requires `Authentication__Authority` and
-`Authentication__Audience`; the API validates issuer, signature, lifetime, and
-the expected audience (`aud` or `client_id`). Set
-`Authentication__TenantClaim` to the verified tenant claim name (default
-`tenant_id`). For Cognito access tokens, set `Authentication__TokenUse=access`
-and use the app client ID as the audience.
+environment, startup requires `Authentication__Authority`,
+`Authentication__Audience`, and `Authentication__TokenUse`; the API validates
+issuer, signature, lifetime, expected audience (`aud` or `client_id`), and the
+configured `token_use` claim. For Cognito access tokens, set
+`Authentication__TokenUse=access` and use the app client ID as the audience.
 
 Health endpoints remain anonymous; all other endpoints require a valid bearer
 token and a non-empty tenant claim no longer than 128 characters. The Angular

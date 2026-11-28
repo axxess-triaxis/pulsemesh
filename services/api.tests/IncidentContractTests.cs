@@ -121,4 +121,16 @@ public sealed class IncidentContractTests
 
         Assert.True(OidcTokenClaims.HasExpectedAudience(principal, "pulsemesh-client", null));
     }
+
+    [Fact]
+    public void OidcRejectsIdTokenEvenWhenClientAudienceMatches()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("aud", "pulsemesh-client"),
+            new Claim("token_use", "id")
+        ]));
+
+        Assert.False(OidcTokenClaims.HasExpectedAudience(principal, "pulsemesh-client", "access"));
+    }
 }
