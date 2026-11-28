@@ -11,3 +11,6 @@ without JWT configuration. Set `authentication.authority` and
 `authentication.tenantClaim` to the verified tenant claim. For Cognito access
 tokens, also set `authentication.tokenUse: access`. Do not commit credentials
 or expose the development tenant header.
+
+The existing Helm release named `pulsemesh` retains its original immutable API
+Deployment selector; other release names use release-scoped selectors.

@@ -16,4 +16,6 @@ byte count and a truncation flag. When this truncates the original, the complete
 record is also sent to `<DEAD_LETTER_TOPIC>.quarantine`. If the rejection
 record cannot be published, the original bytes are sent to the quarantine
 topic instead. The input is committed only after the required publish
-acknowledgements.
+acknowledgements. The processor's producer limit is 2 MiB so it can republish
+records accepted by the local broker's 1 MiB message limit, including Kafka
+record overhead.

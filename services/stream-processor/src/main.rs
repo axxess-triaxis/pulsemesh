@@ -11,6 +11,7 @@ use std::{env, time::Duration};
 use uuid::Uuid;
 
 const MAX_RAW_PAYLOAD_BYTES: usize = 64 * 1024;
+const MAX_PRODUCER_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 const RECEIVE_RETRY_MIN: Duration = Duration::from_millis(250);
 const RECEIVE_RETRY_MAX: Duration = Duration::from_secs(5);
 
@@ -118,6 +119,26 @@ mod tests {
         assert_eq!(rejection_payload["rawPayloadTruncated"], true);
         assert!(rejection_payload["rawPayload"].as_str().unwrap().len() <= MAX_RAW_PAYLOAD_BYTES * 2);
         assert!(rejected.len() < 1024 * 1024);
+    }
+
+    #[test]
+    fn generated_rejection_contains_all_contract_fields() {
+        let (_, rejected) = dead_letter_event("source", 0, 7, "malformed", b"bad");
+        let event: serde_json::Value = serde_json::from_str(&rejected).unwrap();
+        let payload = event["payload"].as_object().unwrap();
+
+        assert_eq!(event["eventType"], "incident.rejected");
+        assert_eq!(event["schemaVersion"], 1);
+        assert!(event["eventId"].as_str().is_some());
+        assert!(event["occurredAt"].as_str().is_some());
+        assert!(event["correlationId"].as_str().is_some());
+        assert_eq!(payload["rawPayloadBytes"], 3);
+        assert_eq!(payload["rawPayloadTruncated"], false);
+        assert!(payload.contains_key("sourceTopic"));
+        assert!(payload.contains_key("sourcePartition"));
+        assert!(payload.contains_key("sourceOffset"));
+        assert!(payload.contains_key("error"));
+        assert!(payload.contains_key("rawPayload"));
     }
 }
 
@@ -240,6 +261,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let producer: FutureProducer = ClientConfig::new()
         .set("bootstrap.servers", &brokers)
         .set("message.timeout.ms", "10000")
+        .set("message.max.bytes", MAX_PRODUCER_MESSAGE_BYTES.to_string())
         .set("acks", "all")
         .set("enable.idempotence", "true")
         .create()?;

@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: pulsemesh
       POSTGRES_USER: pulsemesh
-      POSTGRES_PASSWORD: ${PULSEMESH_LOCAL_DB_PASSWORD:-pulsemesh}
+      POSTGRES_PASSWORD: ${PULSEMESH_LOCAL_DB_PASSWORD:-pulsemesh-local-only}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -63,7 +63,7 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=pulsemesh;Username=pulsemesh;Password=${PULSEMESH_LOCAL_DB_PASSWORD:-pulsemesh}
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=pulsemesh;Username=pulsemesh;Password=${PULSEMESH_LOCAL_DB_PASSWORD:-pulsemesh-local-only}
       Kafka__BootstrapServers: ${PULSEMESH_KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
       Kafka__Topic: pulsemesh.incidents.v1
       Tenant__DevelopmentTenantId: local-demo

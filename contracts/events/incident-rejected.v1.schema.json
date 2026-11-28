@@ -14,13 +14,15 @@
     "payload": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["sourceTopic", "sourcePartition", "sourceOffset", "error", "rawPayload"],
+      "required": ["sourceTopic", "sourcePartition", "sourceOffset", "error", "rawPayload", "rawPayloadBytes", "rawPayloadTruncated"],
       "properties": {
         "sourceTopic": { "type": "string", "minLength": 1, "maxLength": 249 },
         "sourcePartition": { "type": "integer", "minimum": 0 },
         "sourceOffset": { "type": "integer", "minimum": 0 },
         "error": { "type": "string", "minLength": 1 },
-        "rawPayload": { "type": "string" }
+        "rawPayload": { "type": "string" },
+        "rawPayloadBytes": { "type": "integer", "minimum": 0 },
+        "rawPayloadTruncated": { "type": "boolean" }
       }
     }
   }

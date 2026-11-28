@@ -91,4 +91,34 @@ public sealed class IncidentContractTests
         Assert.False(OidcTokenClaims.HasExpectedAudience(principal, "other-client", "access"));
         Assert.False(OidcTokenClaims.HasExpectedAudience(principal, "pulsemesh-client", "id"));
     }
+
+    [Fact]
+    public void OidcAudienceClaimTakesPrecedenceOverClientId()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("aud", "other-api"),
+            new Claim("client_id", "pulsemesh-client")
+        ]));
+
+        Assert.False(OidcTokenClaims.HasExpectedAudience(principal, "pulsemesh-client", null));
+    }
+
+    [Fact]
+    public void OidcAcceptsMatchingAudienceClaim()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("aud", "pulsemesh-client")]));
+
+        Assert.True(OidcTokenClaims.HasExpectedAudience(principal, "pulsemesh-client", null));
+    }
+
+    [Fact]
+    public void OidcAudienceAllowsClientIdFallbackOnlyWhenAudienceIsAbsent()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("client_id", "pulsemesh-client")]));
+
+        Assert.True(OidcTokenClaims.HasExpectedAudience(principal, "pulsemesh-client", null));
+    }
 }

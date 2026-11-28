@@ -100,8 +100,10 @@ public static class OidcTokenClaims
         string expectedAudience,
         string? expectedTokenUse)
     {
-        var audienceMatches = principal.FindAll("aud").Any(claim => claim.Value == expectedAudience)
-            || principal.FindFirst("client_id")?.Value == expectedAudience;
+        var audiences = principal.FindAll("aud").Select(claim => claim.Value).ToArray();
+        var audienceMatches = audiences.Length > 0
+            ? audiences.Contains(expectedAudience, StringComparer.Ordinal)
+            : principal.FindFirst("client_id")?.Value == expectedAudience;
         var tokenUseMatches = string.IsNullOrWhiteSpace(expectedTokenUse)
             || principal.FindFirst("token_use")?.Value == expectedTokenUse;
         return audienceMatches && tokenUseMatches;

@@ -45,9 +45,12 @@ Open the Angular control room at `http://localhost:4200`. The API is at
 `http://localhost:8080`; OpenAPI UI and JSON are at `/swagger` and
 `/swagger/v1/swagger.json`. PostgreSQL, Redis, Redpanda, and the OTLP collector
 are bound to `127.0.0.1` for local development. Use only synthetic incident details.
-The PostgreSQL volume uses the existing local password default `pulsemesh`.
-Set `PULSEMESH_LOCAL_DB_PASSWORD` to the same value used by the volume before
-changing credentials.
+New PostgreSQL volumes use the Compose default password
+`pulsemesh-local-only`. Existing volumes retain the password set when they were
+initialized; set `PULSEMESH_LOCAL_DB_PASSWORD` to that same value. To discard
+the local database and recreate it with the current default, run
+`docker compose down -v` before starting the stack again (this deletes local
+database data).
 
 To start the optional Apache data profile:
 
