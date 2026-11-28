@@ -1,0 +1,17 @@
+api:
+  replicaCount: 1
+  image:
+    repository: pulsemesh/api
+    tag: local
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  existingSecret: pulsemesh-api
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

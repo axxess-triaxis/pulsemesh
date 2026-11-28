@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulsemesh.dev/contracts/events/incident-rejected.v1.schema.json",
+  "title": "Incident rejected event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "schemaVersion", "occurredAt", "correlationId", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": { "const": "incident.rejected" },
+    "schemaVersion": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceTopic", "sourcePartition", "sourceOffset", "error", "rawPayload"],
+      "properties": {
+        "sourceTopic": { "type": "string", "minLength": 1, "maxLength": 249 },
+        "sourcePartition": { "type": "integer", "minimum": 0 },
+        "sourceOffset": { "type": "integer", "minimum": 0 },
+        "error": { "type": "string", "minLength": 1 },
+        "rawPayload": { "type": "string" }
+      }
+    }
+  }
+}

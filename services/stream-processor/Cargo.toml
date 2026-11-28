@@ -1,0 +1,12 @@
+[package]
+name = "pulsemesh-stream-processor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+chrono = { version = "0.4.40", features = ["serde"] }
+rdkafka = { version = "0.36.2", features = ["cmake-build"] }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+tokio = { version = "1.44.2", features = ["macros", "rt-multi-thread"] }
+uuid = { version = "1.16.0", features = ["serde", "v4", "v5"] }

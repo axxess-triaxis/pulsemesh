@@ -10,6 +10,15 @@
 *.userosscache
 *.sln.docstates
 *.env
+.env
+.env.*
+!.env.example
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+terraform.tfvars
+terraform.tfvars.json
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

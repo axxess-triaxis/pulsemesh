@@ -1,0 +1,211 @@
+use chrono::{DateTime, Utc};
+use rdkafka::{
+    config::ClientConfig,
+    consumer::{CommitMode, Consumer, StreamConsumer},
+    error::KafkaError,
+    message::Message,
+    producer::{FutureProducer, FutureRecord},
+};
+use serde::Deserialize;
+use std::{env, time::Duration};
+use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IncidentEvent {
+    event_id: Uuid,
+    event_type: String,
+    schema_version: u32,
+    occurred_at: DateTime<Utc>,
+    correlation_id: String,
+    tenant_id: String,
+    payload: IncidentPayload,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IncidentPayload {
+    incident_id: Uuid,
+    title: String,
+    description: String,
+    severity: String,
+    status: String,
+}
+
+fn required_env(key: &str, fallback: &str) -> String {
+    env::var(key).unwrap_or_else(|_| fallback.to_owned())
+}
+
+fn validate(event: &IncidentEvent) -> Result<(), &'static str> {
+    if event.event_type != "incident.submitted" || event.schema_version != 1 {
+        return Err("unsupported event type or schema version");
+    }
+    if event.correlation_id.is_empty()
+        || event.correlation_id.chars().count() > 128
+        || event.tenant_id.is_empty()
+        || event.tenant_id.chars().count() > 128
+    {
+        return Err("correlationId and tenantId must be between 1 and 128 characters");
+    }
+    if event.payload.title.trim().is_empty() || event.payload.title.chars().count() > 160 {
+        return Err("incident title must be between 1 and 160 characters");
+    }
+    if event.payload.description.trim().is_empty() || event.payload.description.chars().count() > 10000 {
+        return Err("incident description must be between 1 and 10000 characters");
+    }
+    if !["low", "medium", "high", "critical"].contains(&event.payload.severity.as_str()) {
+        return Err("unsupported incident severity");
+    }
+    if event.payload.status != "open" {
+        return Err("submitted incidents must start open");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_event() -> IncidentEvent {
+        IncidentEvent {
+            event_id: Uuid::new_v4(),
+            event_type: "incident.submitted".to_owned(),
+            schema_version: 1,
+            occurred_at: Utc::now(),
+            correlation_id: "correlation".to_owned(),
+            tenant_id: "demo-tenant".to_owned(),
+            payload: IncidentPayload {
+                incident_id: Uuid::new_v4(),
+                title: "Synthetic incident".to_owned(),
+                description: "Synthetic test data.".to_owned(),
+                severity: "medium".to_owned(),
+                status: "open".to_owned(),
+            },
+        }
+    }
+
+    #[test]
+    fn accepts_a_valid_submitted_event() {
+        assert!(validate(&sample_event()).is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_severity() {
+        let mut event = sample_event();
+        event.payload.severity = "urgent".to_owned();
+
+        assert_eq!(validate(&event), Err("unsupported incident severity"));
+    }
+}
+
+fn dead_letter_event(topic: &str, partition: i32, offset: i64, error: &str, payload: &[u8]) -> (String, String) {
+    let source_position = format!("{topic}/{partition}/{offset}");
+    let event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, source_position.as_bytes());
+    let event = serde_json::json!({
+        "eventId": event_id,
+        "eventType": "incident.rejected",
+        "schemaVersion": 1,
+        "occurredAt": Utc::now(),
+        "correlationId": source_position,
+        "payload": {
+            "sourceTopic": topic,
+            "sourcePartition": partition,
+            "sourceOffset": offset,
+            "error": error,
+            "rawPayload": String::from_utf8_lossy(payload)
+        }
+    });
+    (event_id.to_string(), event.to_string())
+}
+
+async fn publish(
+    producer: &FutureProducer,
+    topic: &str,
+    key: &str,
+    payload: &str,
+) -> Result<(), KafkaError> {
+    producer
+        .send(
+            FutureRecord::to(topic).key(key).payload(payload),
+            Duration::from_secs(10),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|(error, _)| error)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let brokers = required_env("KAFKA_BROKERS", "localhost:9092");
+    let input_topic = required_env("INPUT_TOPIC", "pulsemesh.incidents.v1");
+    let output_topic = required_env("OUTPUT_TOPIC", "pulsemesh.incidents.validated.v1");
+    let dead_letter_topic = required_env("DEAD_LETTER_TOPIC", "pulsemesh.incidents.invalid.v1");
+    let group = required_env("CONSUMER_GROUP", "pulsemesh-stream-processor");
+
+    let consumer: StreamConsumer = ClientConfig::new()
+        .set("bootstrap.servers", &brokers)
+        .set("group.id", &group)
+        .set("enable.auto.commit", "false")
+        .set("auto.offset.reset", "earliest")
+        .create()?;
+    let producer: FutureProducer = ClientConfig::new()
+        .set("bootstrap.servers", &brokers)
+        .set("message.timeout.ms", "10000")
+        .set("acks", "all")
+        .set("enable.idempotence", "true")
+        .create()?;
+    consumer.subscribe(&[&input_topic])?;
+    eprintln!("stream processor consuming {input_topic}");
+
+    loop {
+        let message = consumer.recv().await?;
+        let payload = message.payload().unwrap_or_default();
+        let parsed: Result<IncidentEvent, _> = serde_json::from_slice(payload);
+        let event = match parsed {
+            Ok(event) => event,
+            Err(error) => {
+                let (dead_letter_key, rejected) = dead_letter_event(
+                    &input_topic,
+                    message.partition(),
+                    message.offset(),
+                    &error.to_string(),
+                    payload,
+                );
+                publish(&producer, &dead_letter_topic, &dead_letter_key, &rejected).await?;
+                consumer.commit_message(&message, CommitMode::Async)?;
+                continue;
+            }
+        };
+        if let Err(error) = validate(&event) {
+            let (dead_letter_key, rejected) = dead_letter_event(
+                &input_topic,
+                message.partition(),
+                message.offset(),
+                error,
+                payload,
+            );
+            publish(&producer, &dead_letter_topic, &dead_letter_key, &rejected).await?;
+            consumer.commit_message(&message, CommitMode::Async)?;
+            continue;
+        }
+        let output = serde_json::json!({
+            "eventId": event.event_id,
+            "eventType": "incident.validated",
+            "schemaVersion": 1,
+            "occurredAt": event.occurred_at,
+            "correlationId": event.correlation_id,
+            "tenantId": event.tenant_id,
+            "payload": {
+                "incidentId": event.payload.incident_id,
+                "title": event.payload.title,
+                "description": event.payload.description,
+                "severity": event.payload.severity,
+                "status": event.payload.status
+            }
+        });
+        let key = event.payload.incident_id.to_string();
+        let output_payload = output.to_string();
+        publish(&producer, &output_topic, &key, &output_payload).await?;
+        consumer.commit_message(&message, CommitMode::Async)?;
+    }
+}
