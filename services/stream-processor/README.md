@@ -15,10 +15,12 @@ enum values in code. The JSON Schema contracts in `contracts/events` remain the
 canonical definition; schema registry integration is a later milestone.
 
 Rejected JSON records include at most 64 KiB of `rawPayload` plus the original
-byte count and a truncation flag. When this truncates the original, the complete
-record is also sent to `<DEAD_LETTER_TOPIC>.quarantine`. If the rejection
+byte count and a truncation flag. The v2 `error` text is capped at 16 KiB to
+keep rejection envelopes within the local broker's 1 MiB message limit; v1
+retains its original error text. When v2 truncates the raw payload, the complete
+record is also sent to `<DEAD_LETTER_TOPIC>.quarantine`. If the v1 rejection
 record cannot be published, the original bytes are sent to the quarantine
-topic instead. The input is committed only after the required publish
-acknowledgements. The processor's producer limit is 2 MiB so it can republish
-records accepted by the local broker's 1 MiB message limit, including Kafka
-record overhead.
+topic before v2 is published. The input is committed only after the required
+publish acknowledgements, including v2. The processor's producer limit is 2
+MiB so it can republish records accepted by the local broker's 1 MiB message
+limit, including Kafka record overhead.

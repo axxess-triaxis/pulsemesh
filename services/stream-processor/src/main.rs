@@ -11,6 +11,7 @@ use std::{env, time::Duration};
 use uuid::Uuid;
 
 const MAX_RAW_PAYLOAD_BYTES: usize = 64 * 1024;
+const MAX_REJECTION_ERROR_BYTES: usize = 16 * 1024;
 const MAX_PRODUCER_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 const RECEIVE_RETRY_MIN: Duration = Duration::from_millis(250);
 const RECEIVE_RETRY_MAX: Duration = Duration::from_secs(5);
@@ -134,6 +135,21 @@ mod tests {
     }
 
     #[test]
+    fn v2_rejection_bounds_error_and_envelope_size() {
+        let payload = vec![b'\\'; MAX_RAW_PAYLOAD_BYTES * 10];
+        let error = "\0".repeat(MAX_REJECTION_ERROR_BYTES * 10);
+        let (_, _, _, current) =
+            dead_letter_events("source", 0, 7, &error, &payload);
+        let current: serde_json::Value = serde_json::from_str(&current).unwrap();
+        let rejection_payload = &current["payload"];
+        let bounded_error = rejection_payload["error"].as_str().unwrap();
+
+        assert!(bounded_error.len() <= MAX_REJECTION_ERROR_BYTES);
+        assert!(bounded_error.ends_with("...[truncated]"));
+        assert!(serde_json::to_vec(&current).unwrap().len() < 1024 * 1024);
+    }
+
+    #[test]
     fn generated_rejection_contains_all_contract_fields() {
         let (_, legacy, _, current) = dead_letter_events("source", 0, 7, "malformed", b"bad");
         let legacy: serde_json::Value = serde_json::from_str(&legacy).unwrap();
@@ -169,6 +185,7 @@ fn dead_letter_events(
     let current_event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, current_position.as_bytes());
     let raw_payload_len = payload.len();
     let legacy_raw_payload = String::from_utf8_lossy(payload).into_owned();
+    let current_error = bounded_error(error);
     let current_raw_payload = if raw_payload_len > MAX_RAW_PAYLOAD_BYTES {
         String::from_utf8_lossy(&payload[..MAX_RAW_PAYLOAD_BYTES]).into_owned()
     } else {
@@ -198,7 +215,7 @@ fn dead_letter_events(
             "sourceTopic": topic,
             "sourcePartition": partition,
             "sourceOffset": offset,
-            "error": error,
+            "error": current_error,
             "rawPayload": current_raw_payload,
             "rawPayloadBytes": raw_payload_len,
             "rawPayloadTruncated": raw_payload_len > MAX_RAW_PAYLOAD_BYTES
@@ -210,6 +227,19 @@ fn dead_letter_events(
         current_event_id.to_string(),
         current_event.to_string(),
     )
+}
+
+fn bounded_error(error: &str) -> String {
+    const TRUNCATION_MARKER: &str = "...[truncated]";
+    if error.len() <= MAX_REJECTION_ERROR_BYTES {
+        return error.to_owned();
+    }
+
+    let mut prefix_len = MAX_REJECTION_ERROR_BYTES - TRUNCATION_MARKER.len();
+    while !error.is_char_boundary(prefix_len) {
+        prefix_len -= 1;
+    }
+    format!("{}{TRUNCATION_MARKER}", &error[..prefix_len])
 }
 
 async fn publish(
