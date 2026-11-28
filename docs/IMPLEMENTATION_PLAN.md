@@ -51,7 +51,10 @@ versioned event through a durable outbox to a Kafka-compatible broker.
 
 ## Milestone 5 — identity, security, and reliability
 
-- [ ] Integrate OAuth 2.0/OIDC; derive tenant and subject from verified claims.
+- [x] Require JWT validation and a configured tenant claim in non-development
+  API deployments; keep the tenant header development-only.
+- [ ] Select an OIDC provider and implement frontend authorization-code/PKCE
+  login, token lifecycle, and subject-aware RBAC.
 - [ ] Enforce RBAC on incident reads, writes, assignments, approvals, and exports.
 - [ ] Add tenant isolation tests across API, SQL, cache, event topics, and search.
 - [ ] Write and maintain the threat model in `docs/THREAT_MODEL.md`.

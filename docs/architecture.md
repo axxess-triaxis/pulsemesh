@@ -57,9 +57,10 @@ document is served by the API in development.
 
 ## Security and operational boundaries
 
-The current `X-Tenant-Id` header is an untrusted local-development selector, not
-authentication. OIDC claim derivation, database row-level security, broker
-ACLs, and full RBAC are required before production. Consult
+The `X-Tenant-Id` header is accepted only in Development. Outside Development,
+the API requires configured JWT issuer/audience validation and a tenant claim.
+Frontend login, full RBAC, database row-level security, broker ACLs, and
+cross-service isolation are still required before production. Consult
 `docs/THREAT_MODEL.md`. OTLP traces, metrics, and logs enter the local
 OpenTelemetry Collector; production exporters and retention remain environment
 decisions.

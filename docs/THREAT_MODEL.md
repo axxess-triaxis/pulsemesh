@@ -29,7 +29,10 @@ development-only and are not suitable for deployment.
 
 ## Current milestone limitations
 
-The initial local stack intentionally has no user authentication, no production
-tenant isolation guarantee, and no secret-management integration. The
-development tenant header is not an identity claim. Do not expose this stack to
+Local Compose intentionally bypasses API authentication and accepts the
+development tenant header; this is not an identity claim. Outside Development,
+the API now fails startup without OIDC authority/audience configuration and
+requires a validated bearer token with a tenant claim. This does not yet provide
+frontend login, RBAC, database row-level security, cross-service tenant
+isolation, or secret-management integration. Do not expose the local stack to
 untrusted networks or use it for real incident/person data.

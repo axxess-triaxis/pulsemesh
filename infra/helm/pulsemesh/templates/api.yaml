@@ -35,8 +35,20 @@ spec:
             - name: tmp
               mountPath: /tmp
           env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
             - name: ASPNETCORE_URLS
               value: http://+:8080
+            - name: Authentication__Authority
+              value: {{ .Values.authentication.authority | quote }}
+            - name: Authentication__Audience
+              value: {{ .Values.authentication.audience | quote }}
+            - name: Authentication__TenantClaim
+              value: {{ .Values.authentication.tenantClaim | quote }}
+            {{- if .Values.authentication.tokenUse }}
+            - name: Authentication__TokenUse
+              value: {{ .Values.authentication.tokenUse | quote }}
+            {{- end }}
             - name: ConnectionStrings__Postgres
               valueFrom:
                 secretKeyRef:

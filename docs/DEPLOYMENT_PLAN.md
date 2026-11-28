@@ -50,8 +50,11 @@ as an option for teams that already operate Kubernetes.
 
 ### 1. Close product security gaps before staging
 
-- Select an OIDC provider and implement login, token validation, tenant claims,
-  RBAC, and authorization tests.
+- Select an OIDC provider and implement frontend login/token lifecycle. The API
+  now has a provider-neutral JWT validation path for non-development, but it
+  still needs a real issuer/audience configuration and end-to-end auth tests.
+- Map the verified subject and tenant claims to users and roles; enforce RBAC
+  and authorization tests.
 - Remove the development tenant selector from non-development deployments.
 - Add tenant-isolation coverage across PostgreSQL, Redis, broker topics, search,
   exports, and WebSocket subscriptions.
@@ -101,15 +104,17 @@ as an option for teams that already operate Kubernetes.
 
 ## Current blockers and next action
 
-The largest release blockers are real OIDC/RBAC, production tenant isolation,
-managed dependency provisioning, container/image validation, and measured
-operational SLOs. AWS account/region/domain/budget and identity-provider choices
-are also needed before any paid resource can be created.
+The largest release blockers are the frontend OIDC login, RBAC, production
+tenant isolation, managed dependency provisioning, container/image validation,
+and measured operational SLOs. AWS account/region/domain/budget and
+identity-provider choices are also needed before any paid resource can be
+created.
 
-The first implementation slice is production-serving the Angular artifact and
-using same-origin API/WebSocket paths locally. Next, complete Docker-based
-acceptance coverage, then identity and tenant isolation before creating a
-staging environment.
+The Angular production artifact now uses same-origin API/WebSocket paths, and
+the API has a fail-closed JWT/tenant-claim gate outside Development. Next, select
+an OIDC provider, implement browser login and RBAC, then complete Docker-based
+acceptance coverage and tenant-isolation tests before creating a staging
+environment.
 
 The repository is not uploaded to external migration or analysis services as
 part of this plan. No production credentials or real customer data are stored

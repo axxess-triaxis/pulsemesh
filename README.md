@@ -13,9 +13,12 @@ Rust processor validates and forwards events; the Python service provides a
 deliberately non-generative triage boundary until tenant-scoped retrieval and
 model evaluation are implemented.
 
-All current identity and tenant handling is development-only. Do not expose
-the local stack to untrusted networks or enter real incident or personal data.
-See `docs/THREAT_MODEL.md` and the implementation gates before deployment.
+Local Compose uses `X-Tenant-Id` as a development-only tenant selector. Outside
+Development, the API requires configured OIDC/JWT validation and derives tenant
+identity from a verified claim. The UI login, RBAC, and full cross-service
+tenant isolation are not complete, so the stack is not production-ready. Do not
+enter real incident or personal data. See `docs/THREAT_MODEL.md` and the
+deployment release gates.
 
 ## Technology map
 
