@@ -49,4 +49,52 @@ describe('AppComponent', () => {
     expect(component.incidents().length).toBe(1);
     expect(component.submitted()).toContain('Incident saved');
   });
+
+  it('keeps a submitted incident when a pending feed load completes afterward', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    const initialLoad = http.expectOne('http://localhost:8080/api/v1/incidents');
+
+    component.title = 'Submission during refresh';
+    component.description = 'The refresh started before this submission.';
+    component.submitIncident();
+    const submission = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const savedIncident = {
+      id: 'incident-1',
+      title: 'Submission during refresh',
+      description: 'The refresh started before this submission.',
+      severity: 'medium',
+      status: 'open',
+      createdAt: '2026-01-15T10:30:00Z',
+    };
+    submission.flush(savedIncident);
+
+    initialLoad.flush([]);
+
+    expect(component.incidents()).toEqual([savedIncident]);
+  });
+
+  it('ignores an older feed response after a newer refresh', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    const olderLoad = http.expectOne('http://localhost:8080/api/v1/incidents');
+
+    component.loadIncidents();
+    const newerLoad = http.expectOne('http://localhost:8080/api/v1/incidents');
+    const newIncident = {
+      id: 'incident-new',
+      title: 'Newest feed',
+      description: 'Returned by the newest refresh.',
+      severity: 'low',
+      status: 'open',
+      createdAt: '2026-01-16T10:30:00Z',
+    };
+
+    newerLoad.flush([newIncident]);
+    olderLoad.flush([]);
+
+    expect(component.incidents()).toEqual([newIncident]);
+  });
 });

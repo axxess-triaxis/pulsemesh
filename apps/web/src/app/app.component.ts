@@ -27,6 +27,9 @@ export class AppComponent implements OnInit {
   readonly submitting = signal(false);
   readonly error = signal('');
   readonly submitted = signal('');
+  private readonly submittedIncidents = new Map<string, Incident>();
+  private readonly submittedIncidentIds: string[] = [];
+  private loadRequestId = 0;
 
   title = '';
   description = '';
@@ -37,16 +40,28 @@ export class AppComponent implements OnInit {
   }
 
   loadIncidents(): void {
+    const requestId = ++this.loadRequestId;
     this.loading.set(true);
     this.error.set('');
     this.http.get<Incident[]>(this.apiUrl).subscribe({
       next: (incidents) => {
-        this.incidents.set(incidents);
-        this.loading.set(false);
+        if (requestId === this.loadRequestId) {
+          const savedIds = new Set(this.submittedIncidents.keys());
+          const fetched = incidents.filter((incident) => !savedIds.has(incident.id));
+          this.incidents.set([
+            ...this.submittedIncidentIds
+              .map((id) => this.submittedIncidents.get(id))
+              .filter((incident): incident is Incident => incident !== undefined),
+            ...fetched,
+          ]);
+          this.loading.set(false);
+        }
       },
       error: () => {
-        this.error.set('Incident service is unavailable. Check that the local stack is running.');
-        this.loading.set(false);
+        if (requestId === this.loadRequestId) {
+          this.error.set('Incident service is unavailable. Check that the local stack is running.');
+          this.loading.set(false);
+        }
       },
     });
   }
@@ -61,7 +76,16 @@ export class AppComponent implements OnInit {
       severity: this.severity,
     }).subscribe({
       next: (incident) => {
-        this.incidents.update((incidents) => [incident, ...incidents]);
+        this.submittedIncidents.set(incident.id, incident);
+        const existingIndex = this.submittedIncidentIds.indexOf(incident.id);
+        if (existingIndex >= 0) {
+          this.submittedIncidentIds.splice(existingIndex, 1);
+        }
+        this.submittedIncidentIds.unshift(incident.id);
+        this.incidents.update((incidents) => [
+          incident,
+          ...incidents.filter((existing) => existing.id !== incident.id),
+        ]);
         this.title = '';
         this.description = '';
         this.severity = 'medium';

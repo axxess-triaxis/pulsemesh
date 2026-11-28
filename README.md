@@ -41,7 +41,10 @@ docker compose up --build
 Open the Angular control room at `http://localhost:4200`. The API is at
 `http://localhost:8080`; OpenAPI UI and JSON are at `/swagger` and
 `/swagger/v1/swagger.json`. PostgreSQL, Redis, Redpanda, and the OTLP collector
-are also exposed for local development. Use only synthetic incident details.
+are bound to `127.0.0.1` for local development. Use only synthetic incident details.
+The PostgreSQL volume uses the existing local password default `pulsemesh`.
+Set `PULSEMESH_LOCAL_DB_PASSWORD` to the same value used by the volume before
+changing credentials.
 
 To start the optional Apache data profile:
 

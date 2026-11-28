@@ -1,5 +1,6 @@
 using Confluent.Kafka;
 using Microsoft.EntityFrameworkCore;
+using System.Data.Common;
 
 namespace PulseMesh.Api;
 
@@ -58,8 +59,33 @@ public sealed class OutboxPublisher : BackgroundService
             catch (ProduceException<string, string> exception)
             {
                 _logger.LogWarning(exception, "Outbox publish failed; messages will be retried.");
-                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+                await DelayBeforeRetryAsync(stoppingToken);
             }
+            catch (DbUpdateException exception)
+            {
+                _logger.LogWarning(exception, "Outbox database update failed; messages will be retried.");
+                await DelayBeforeRetryAsync(stoppingToken);
+            }
+            catch (DbException exception)
+            {
+                _logger.LogWarning(exception, "Outbox database read failed; messages will be retried.");
+                await DelayBeforeRetryAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+        }
+    }
+
+    private static async Task DelayBeforeRetryAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
         }
     }
 

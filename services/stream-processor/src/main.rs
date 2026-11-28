@@ -2,13 +2,17 @@ use chrono::{DateTime, Utc};
 use rdkafka::{
     config::ClientConfig,
     consumer::{CommitMode, Consumer, StreamConsumer},
-    error::KafkaError,
+    error::{KafkaError, RDKafkaErrorCode},
     message::Message,
     producer::{FutureProducer, FutureRecord},
 };
 use serde::Deserialize;
 use std::{env, time::Duration};
 use uuid::Uuid;
+
+const MAX_RAW_PAYLOAD_BYTES: usize = 64 * 1024;
+const RECEIVE_RETRY_MIN: Duration = Duration::from_millis(250);
+const RECEIVE_RETRY_MAX: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -96,11 +100,36 @@ mod tests {
 
         assert_eq!(validate(&event), Err("unsupported incident severity"));
     }
+
+    #[test]
+    fn dead_letter_payload_is_bounded_for_large_input() {
+        let payload = vec![b'\\'; MAX_RAW_PAYLOAD_BYTES * 10];
+        let (_, rejected) = dead_letter_event(
+            "pulsemesh.incidents.v1",
+            0,
+            42,
+            "malformed",
+            &payload,
+        );
+        let event: serde_json::Value = serde_json::from_str(&rejected).unwrap();
+        let rejection_payload = &event["payload"];
+
+        assert_eq!(rejection_payload["rawPayloadBytes"], payload.len());
+        assert_eq!(rejection_payload["rawPayloadTruncated"], true);
+        assert!(rejection_payload["rawPayload"].as_str().unwrap().len() <= MAX_RAW_PAYLOAD_BYTES * 2);
+        assert!(rejected.len() < 1024 * 1024);
+    }
 }
 
 fn dead_letter_event(topic: &str, partition: i32, offset: i64, error: &str, payload: &[u8]) -> (String, String) {
     let source_position = format!("{topic}/{partition}/{offset}");
     let event_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, source_position.as_bytes());
+    let raw_payload_len = payload.len();
+    let raw_payload = if raw_payload_len > MAX_RAW_PAYLOAD_BYTES {
+        String::from_utf8_lossy(&payload[..MAX_RAW_PAYLOAD_BYTES]).into_owned()
+    } else {
+        String::from_utf8_lossy(payload).into_owned()
+    };
     let event = serde_json::json!({
         "eventId": event_id,
         "eventType": "incident.rejected",
@@ -112,7 +141,9 @@ fn dead_letter_event(topic: &str, partition: i32, offset: i64, error: &str, payl
             "sourcePartition": partition,
             "sourceOffset": offset,
             "error": error,
-            "rawPayload": String::from_utf8_lossy(payload)
+            "rawPayload": raw_payload,
+            "rawPayloadBytes": raw_payload_len,
+            "rawPayloadTruncated": raw_payload_len > MAX_RAW_PAYLOAD_BYTES
         }
     });
     (event_id.to_string(), event.to_string())
@@ -132,6 +163,64 @@ async fn publish(
         .await
         .map(|_| ())
         .map_err(|(error, _)| error)
+}
+
+async fn publish_bytes(
+    producer: &FutureProducer,
+    topic: &str,
+    key: &str,
+    payload: &[u8],
+) -> Result<(), KafkaError> {
+    producer
+        .send(
+            FutureRecord::to(topic).key(key).payload(payload),
+            Duration::from_secs(10),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|(error, _)| error)
+}
+
+async fn publish_rejection_or_quarantine(
+    producer: &FutureProducer,
+    dead_letter_topic: &str,
+    key: &str,
+    rejected: &str,
+    payload: &[u8],
+    quarantine_original: bool,
+) -> Result<(), KafkaError> {
+    let quarantine_topic = format!("{dead_letter_topic}.quarantine");
+    if publish(producer, dead_letter_topic, key, rejected).await.is_err() {
+        return publish_bytes(producer, &quarantine_topic, key, payload).await;
+    }
+    if quarantine_original {
+        publish_bytes(producer, &quarantine_topic, key, payload).await?;
+    }
+    Ok(())
+}
+
+fn is_transient_receive_error(error: &KafkaError) -> bool {
+    match error {
+        KafkaError::MessageConsumption(code) => matches!(
+            code,
+            RDKafkaErrorCode::BrokerTransportFailure
+                | RDKafkaErrorCode::AllBrokersDown
+                | RDKafkaErrorCode::OperationTimedOut
+                | RDKafkaErrorCode::TimedOutQueue
+                | RDKafkaErrorCode::MessageTimedOut
+                | RDKafkaErrorCode::Resolve
+        ),
+        KafkaError::Global(code) => matches!(
+            code,
+            RDKafkaErrorCode::BrokerTransportFailure
+                | RDKafkaErrorCode::AllBrokersDown
+                | RDKafkaErrorCode::OperationTimedOut
+                | RDKafkaErrorCode::TimedOutQueue
+                | RDKafkaErrorCode::MessageTimedOut
+                | RDKafkaErrorCode::Resolve
+        ),
+        _ => false,
+    }
 }
 
 #[tokio::main]
@@ -157,8 +246,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     consumer.subscribe(&[&input_topic])?;
     eprintln!("stream processor consuming {input_topic}");
 
+    let mut receive_backoff = RECEIVE_RETRY_MIN;
     loop {
-        let message = consumer.recv().await?;
+        let message = match consumer.recv().await {
+            Ok(message) => {
+                receive_backoff = RECEIVE_RETRY_MIN;
+                message
+            }
+            Err(error) if is_transient_receive_error(&error) => {
+                eprintln!("transient Kafka receive error: {error}; retrying in {receive_backoff:?}");
+                tokio::time::sleep(receive_backoff).await;
+                receive_backoff = (receive_backoff * 2).min(RECEIVE_RETRY_MAX);
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
         let payload = message.payload().unwrap_or_default();
         let parsed: Result<IncidentEvent, _> = serde_json::from_slice(payload);
         let event = match parsed {
@@ -171,7 +273,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &error.to_string(),
                     payload,
                 );
-                publish(&producer, &dead_letter_topic, &dead_letter_key, &rejected).await?;
+                publish_rejection_or_quarantine(
+                    &producer,
+                    &dead_letter_topic,
+                    &dead_letter_key,
+                    &rejected,
+                    payload,
+                    payload.len() > MAX_RAW_PAYLOAD_BYTES,
+                ).await?;
                 consumer.commit_message(&message, CommitMode::Async)?;
                 continue;
             }
@@ -184,7 +293,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 error,
                 payload,
             );
-            publish(&producer, &dead_letter_topic, &dead_letter_key, &rejected).await?;
+            publish_rejection_or_quarantine(
+                &producer,
+                &dead_letter_topic,
+                &dead_letter_key,
+                &rejected,
+                payload,
+                payload.len() > MAX_RAW_PAYLOAD_BYTES,
+            ).await?;
             consumer.commit_message(&message, CommitMode::Async)?;
             continue;
         }
