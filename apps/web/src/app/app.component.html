@@ -1,0 +1,99 @@
+<main class="shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="PulseMesh home">
+      <span class="brand-mark">P</span>
+      <span>PulseMesh <small>OPERATIONS</small></span>
+    </a>
+    <span class="environment"><span class="live-dot"></span> LOCAL ENVIRONMENT</span>
+  </header>
+
+  <section class="intro">
+    <p class="eyebrow">INCIDENT OPERATIONS</p>
+    <h1>Control room</h1>
+    <p class="subtitle">Capture, triage, and coordinate response from one live workspace.</p>
+  </section>
+
+  <div class="workspace">
+    <section class="panel form-panel" aria-labelledby="new-incident-title">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">FIELD REPORT</p>
+          <h2 id="new-incident-title">Submit an incident</h2>
+        </div>
+        <span class="step-badge">01</span>
+      </div>
+
+      <form (ngSubmit)="submitIncident()">
+        <label for="title">Incident title</label>
+        <input id="title" name="title" [(ngModel)]="title" maxlength="160" required
+          placeholder="e.g. Service latency above threshold">
+
+        <label for="description">What happened?</label>
+        <textarea id="description" name="description" [(ngModel)]="description"
+          maxlength="10000" rows="5" required
+          placeholder="Describe the impact and what you observed."></textarea>
+
+        <label for="severity">Initial severity</label>
+        <select id="severity" name="severity" [(ngModel)]="severity">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="critical">Critical</option>
+        </select>
+
+        @if (error()) {
+          <p class="notice error" role="alert">{{ error() }}</p>
+        }
+        @if (submitted()) {
+          <p class="notice success" role="status">{{ submitted() }}</p>
+        }
+
+        <button type="submit" [disabled]="submitting() || !title.trim() || !description.trim()">
+          @if (submitting()) { Submitting… } @else { Submit incident <span aria-hidden="true">→</span> }
+        </button>
+      </form>
+      <p class="privacy-note">Demo only — do not enter real personal or production incident data.</p>
+    </section>
+
+    <section class="panel incidents-panel" aria-labelledby="incidents-title">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">OPERATIONS FEED</p>
+          <h2 id="incidents-title">Recent incidents</h2>
+        </div>
+        <button class="refresh" type="button" (click)="loadIncidents()" [disabled]="loading()">
+          Refresh
+        </button>
+      </div>
+
+      @if (loading()) {
+        <p class="empty-state">Loading incidents…</p>
+      } @else if (incidents().length === 0) {
+        <div class="empty-state">
+          <span class="empty-icon">◎</span>
+          <strong>No incidents yet</strong>
+          <span>Submitted reports will appear here.</span>
+        </div>
+      } @else {
+        <div class="incident-list">
+          @for (incident of incidents(); track incident.id) {
+            <article class="incident">
+              <span class="severity" [class]="'severity ' + incident.severity">{{ incident.severity }}</span>
+              <div class="incident-copy">
+                <h3>{{ incident.title }}</h3>
+                <p>{{ incident.description }}</p>
+                <time>{{ incident.createdAt | date:'medium' }}</time>
+              </div>
+              <span class="status">{{ incident.status }}</span>
+            </article>
+          }
+        </div>
+      }
+    </section>
+  </div>
+
+  <footer>
+    <span>PulseMesh · Local development slice</span>
+    <span>API <code>localhost:8080</code> · Live gateway <code>localhost:8082</code></span>
+  </footer>
+</main>

@@ -1,0 +1,15 @@
+{
+  "eventId": "7ca0a8e8-c5e5-4cf3-908e-aead64cb93d6",
+  "eventType": "incident.validated",
+  "schemaVersion": 1,
+  "occurredAt": "2026-01-15T10:30:00Z",
+  "correlationId": "e6ce5719-fcbd-40d0-a6c8-bd9651168a79",
+  "tenantId": "demo-tenant",
+  "payload": {
+    "incidentId": "35a15e23-0e91-496f-9f7a-f8f7cf4e6101",
+    "title": "Demo service latency",
+    "description": "Synthetic example: response latency exceeded the local demo threshold.",
+    "severity": "medium",
+    "status": "open"
+  }
+}

@@ -1,55 +1,65 @@
-# PulseMesh Architecture
+# PulseMesh architecture
 
-## System boundary
+## Service boundaries
 
-PulseMesh is split into four application services:
+- **Angular control room** submits incidents and reads the tenant-scoped feed.
+- **.NET API** validates requests, writes domain state and an outbox row in one
+  PostgreSQL transaction, exposes REST/OpenAPI, and publishes pending messages.
+- **Redpanda** is the default local Kafka-compatible broker. The optional
+  Apache profile adds Kafka, Flink, Spark, and Airflow for analytics work.
+- **Go gateway** consumes incident events, uses Redis Pub/Sub to fan them out
+  across gateway instances, and writes to bounded WebSocket send queues.
+- **Rust processor** validates incident event versions and republishes accepted
+  events to a processed topic. Dead-letter and replay policies remain follow-on
+  work.
+- **Python AI service** fails closed when tenant-scoped retrieval evidence is
+  not available; it does not generate unsupported recommendations or perform
+  actions.
 
-- **Angular control room**: operator-facing UI and WebSocket client
-- **.NET incident API**: source of truth for incidents and assignments
-- **Go live gateway**: maintains live connections and fans out incident updates
-- **Rust stream processor**: transforms high-volume incoming events
-
-## Event flow
+## Incident submission flow
 
 ```text
-Sensor or field client
-        |
-        v
-Rust stream processor
-        |
-        +--> Redpanda/Kafka: validated event
-        |
-        v
-.NET incident API
-        |
-        +--> PostgreSQL: incident state
-        +--> Redis: read-through operational state
-        +--> Redpanda/Kafka: incident update
-        |
-        v
-Go live gateway
-        |
-        v
-Angular control room
+Angular
+  | POST /api/v1/incidents
+  v
+.NET API ---- PostgreSQL transaction: incident + outbox
+                                |
+                                v
+                         Redpanda/Kafka
+                     /          \
+                    v            v
+               Go gateway   Rust validation
+                    |             |
+                    v             v
+               Redis Pub/Sub  validated topic
+                    |
+                    v
+             Angular WebSocket clients
 ```
 
-## Service contracts
+The outbox makes incident persistence and event intent atomic. Delivery is
+at-least-once: a process crash after broker acknowledgement but before the
+published marker is stored can result in a duplicate. Consumers must deduplicate
+by `eventId`. No cross-database/broker transaction is claimed.
 
-Every cross-service message should use a versioned schema with:
+## Event and REST contracts
 
-- `eventId`
-- `eventType`
-- `schemaVersion`
-- `occurredAt`
-- `correlationId`
-- `payload`
+The first Kafka value is a JSON envelope following
+`contracts/events/incident-submitted.v1.schema.json`. Required envelope fields
+are `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `correlationId`,
+`tenantId`, and `payload`. The topic is `pulsemesh.incidents.v1`, keyed by
+incident UUID. API paths are versioned at `/api/v1`; the generated OpenAPI
+document is served by the API in development.
 
-JSON is the initial transport format for approachability. Protobuf or Avro may be introduced once the event schema stabilizes.
+## Security and operational boundaries
 
-## Development phases
+The current `X-Tenant-Id` header is an untrusted local-development selector, not
+authentication. OIDC claim derivation, database row-level security, broker
+ACLs, and full RBAC are required before production. Consult
+`docs/THREAT_MODEL.md`. OTLP traces, metrics, and logs enter the local
+OpenTelemetry Collector; production exporters and retention remain environment
+decisions.
 
-1. **Monolith-in-a-repo**: run all services through a local container stack.
-2. **REST integration**: the Angular app uses the .NET API.
-3. **Real-time integration**: Go receives incident updates and streams them over WebSocket.
-4. **Streaming integration**: Rust publishes validated events to Redpanda.
-5. **Production hardening**: authentication, tracing, metrics, replay, and deployment manifests.
+The proposed reliability targets and load thresholds are in `docs/SLOS.md`.
+They are not measured guarantees until benchmarks are run and baselines
+approved.

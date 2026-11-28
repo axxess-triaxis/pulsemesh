@@ -1,0 +1,14 @@
+{
+  "name": "no-grounded-evidence-means-no-recommendation",
+  "request": {
+    "incident_id": "demo-incident",
+    "tenant_id": "demo-tenant",
+    "severity": "high"
+  },
+  "expected": {
+    "status": "insufficient_evidence",
+    "recommendation": null,
+    "evidence": [],
+    "requires_human_approval": true
+  }
+}
