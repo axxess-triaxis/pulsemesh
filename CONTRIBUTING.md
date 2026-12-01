@@ -28,7 +28,8 @@ update it when your change moves an item.
 
 Every command below is what `.github/workflows/ci.yml` runs.
 `tests/docs/test_contributing.py` fails if CI gains a command this guide does
-not list. You only need the toolchain for the part you are changing.
+not list, or runs one from a different directory than the "(from ...)" line
+above its block. You only need the toolchain for the part you are changing.
 
 Contracts, AI service, and this guide (from the repository root):
 

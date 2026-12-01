@@ -21,47 +21,81 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def parse_run_commands(workflow: str) -> list[str]:
-    """Return every shell command in the workflow's `steps[].run` values.
+FROM_DIRECTORY = re.compile(r"\(from (?:the repository root|`(?P<directory>[^`]+)`)\)")
+
+
+def normalize_directory(directory: str | None) -> str:
+    """Repository-relative directory with no trailing slash; "" is the root."""
+    return (directory or "").strip().strip("/")
+
+
+def parse_run_steps(workflow: str) -> list[tuple[str, str]]:
+    """Return (working directory, command) for every `steps[].run` command.
 
     The workflow is parsed as YAML, so comments, quoting, and block scalars
     follow YAML rules. A multi-line `run` yields one command per line; a
-    folded (`>`) scalar has already been joined into one line by YAML.
+    folded (`>`) scalar has already been joined into one line by YAML. The
+    directory is the step's `working-directory`, else the job's
+    `defaults.run.working-directory`, else the repository root ("").
     """
     document = yaml.safe_load(workflow) or {}
-    commands: list[str] = []
+    steps: list[tuple[str, str]] = []
     for job in (document.get("jobs") or {}).values():
-        for step in (job or {}).get("steps") or []:
+        job = job or {}
+        job_directory = ((job.get("defaults") or {}).get("run") or {}).get("working-directory")
+        for step in job.get("steps") or []:
             run = step.get("run") if isinstance(step, dict) else None
-            if isinstance(run, str):
-                commands.extend(line.strip() for line in run.splitlines() if line.strip())
-    return commands
+            if not isinstance(run, str):
+                continue
+            directory = normalize_directory(step.get("working-directory") or job_directory)
+            steps.extend((directory, line.strip()) for line in run.splitlines() if line.strip())
+    return steps
 
 
-def documented_commands(guide: str) -> set[str]:
-    """Return the normalized lines inside fenced code blocks of the guide.
+def parse_run_commands(workflow: str) -> list[str]:
+    return [command for _, command in parse_run_steps(workflow)]
+
+
+def documented_steps(guide: str) -> set[tuple[str | None, str]]:
+    """Return (directory, normalized line) for lines inside fenced code blocks.
+
+    The directory comes from the last prose line before the block: "(from
+    `dir/`)" gives that directory, "(from the repository root)" gives "", and
+    any other prose line gives None, which matches no CI step.
 
     Follows CommonMark fences: a block opened by N backticks or tildes closes
     only on a line of at least N of the same character and nothing else.
     """
-    documented: set[str] = set()
+    documented: set[tuple[str | None, str]] = set()
+    directory: str | None = None
     open_fence: str | None = None
     for line in guide.splitlines():
         if open_fence is None:
             match = OPENING_FENCE.match(line)
             if match:
                 open_fence = match.group("fence")
+            elif line.strip():
+                context = FROM_DIRECTORY.search(line)
+                directory = normalize_directory(context.group("directory")) if context else None
             continue
         closing = re.fullmatch(r" {0,3}(?P<fence>`+|~+)\s*", line)
         if closing and closing.group("fence")[0] == open_fence[0] and len(closing.group("fence")) >= len(open_fence):
             open_fence = None
         elif line.strip():
-            documented.add(normalize(line))
+            documented.add((directory, normalize(line)))
     return documented
 
 
+def documented_commands(guide: str) -> set[str]:
+    return {command for _, command in documented_steps(guide)}
+
+
+def ci_steps() -> list[tuple[str, str]]:
+    return parse_run_steps(CI_PATH.read_text(encoding="utf-8"))
+
+
 def ci_commands() -> list[str]:
-    return parse_run_commands(CI_PATH.read_text(encoding="utf-8"))
+    return [command for _, command in ci_steps()]
 
 
 def component_directories() -> list[str]:
@@ -85,13 +119,14 @@ class ContributingGuideTests(unittest.TestCase):
         self.assertGreaterEqual(len(ci_commands()), 10)
 
     def test_guide_documents_every_ci_command(self) -> None:
-        documented = documented_commands(GUIDE_PATH.read_text(encoding="utf-8"))
-        for command in ci_commands():
-            with self.subTest(command=command):
+        documented = documented_steps(GUIDE_PATH.read_text(encoding="utf-8"))
+        for directory, command in ci_steps():
+            where = f"`{directory}/`" if directory else "the repository root"
+            with self.subTest(directory=directory, command=command):
                 self.assertIn(
-                    normalize(command),
+                    (directory, normalize(command)),
                     documented,
-                    f"CONTRIBUTING.md has no code-block line for CI command: {command}",
+                    f"CONTRIBUTING.md has no code-block line for CI command {command!r} run from {where}",
                 )
 
     def test_guide_names_every_app_and_service(self) -> None:
@@ -155,6 +190,55 @@ class DriftCheckParserTests(unittest.TestCase):
         self.assertIn("go test ./...", documented)
         self.assertNotIn("make lint", documented)
         self.assertNotIn("npm ci", documented)
+
+    def test_run_steps_carry_their_working_directory(self) -> None:
+        workflow = "\n".join(
+            [
+                "jobs:",
+                "  web:",
+                "    defaults:",
+                "      run:",
+                "        working-directory: apps/web",
+                "    steps:",
+                "      - run: npm ci",
+                "      - run: go test ./...",
+                "        working-directory: services/live-gateway/",
+                "  root:",
+                "    steps:",
+                "      - run: docker compose config --quiet",
+            ]
+        )
+        self.assertEqual(
+            parse_run_steps(workflow),
+            [
+                ("apps/web", "npm ci"),
+                ("services/live-gateway", "go test ./..."),
+                ("", "docker compose config --quiet"),
+            ],
+        )
+
+    def test_documented_commands_take_the_directory_named_before_their_block(self) -> None:
+        guide = "\n".join(
+            [
+                "Gateway (from `services/live-gateway/`):",
+                "```sh",
+                "go test ./...",
+                "```",
+                "Checks (from the repository root):",
+                "```sh",
+                "docker compose config --quiet",
+                "```",
+                "No directory stated:",
+                "```sh",
+                "npm ci",
+                "```",
+            ]
+        )
+        documented = documented_steps(guide)
+        self.assertIn(("services/live-gateway", "go test ./..."), documented)
+        self.assertNotIn(("", "go test ./..."), documented)
+        self.assertIn(("", "docker compose config --quiet"), documented)
+        self.assertEqual({directory for directory, command in documented if command == "npm ci"}, {None})
 
     def test_only_whole_fenced_lines_count_as_documented(self) -> None:
         guide = "\n".join(

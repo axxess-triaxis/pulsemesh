@@ -18,7 +18,7 @@ Where a bullet covers several things with different statuses, it is split.
 
 | Phase | Built + tested | Built without tests | Stub | Missing |
 |---|---|---|---|---|
-| 1. Contracts and local foundation | 5 | 0 | 0 | 2 |
+| 1. Contracts and local foundation | 4 | 1 | 0 | 2 |
 | 2. Domain API | 2 | 2 | 0 | 2 |
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
@@ -61,16 +61,19 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
 
 **Add repository-level contributor and development documentation**
 
-- Development documentation: **Built + tested.** `README.md` (run locally,
-  checks, layout).
+- Development documentation: **Built without tests.** `README.md` (run locally,
+  checks, layout). No test checks its content.
 - Contributor documentation: **Built + tested.** `CONTRIBUTING.md` was added
-  with this file. `tests/docs/test_contributing.py` fails if a CI command, app,
+  with this file. `tests/docs/test_contributing.py` fails if a CI command (or the
+  directory CI runs it from), app,
   or service is missing from it (`test_guide_documents_every_ci_command`,
   `test_guide_names_every_app_and_service`, `test_ci_commands_are_parsed`,
   `test_guide_links_the_roadmap_status`). Its parser is tested by
   `test_block_scalar_run_steps_yield_each_command`,
   `test_yaml_comments_are_not_part_of_the_command`,
-  `test_fence_closes_only_on_a_matching_fence`, and
+  `test_fence_closes_only_on_a_matching_fence`,
+  `test_run_steps_carry_their_working_directory`,
+  `test_documented_commands_take_the_directory_named_before_their_block`, and
   `test_only_whole_fenced_lines_count_as_documented`.
 
 ## Phase 2: Domain API
@@ -222,7 +225,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Suite | Command | Local result |
 |---|---|---|
 | Contracts | `python -m unittest discover -s tests/contracts` | 4 tests, OK |
-| Contributor guide | `python -m unittest discover -s tests/docs` | 8 tests, OK |
+| Contributor guide | `python -m unittest discover -s tests/docs` | 10 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
