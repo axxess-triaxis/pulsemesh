@@ -14,7 +14,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_PATH = ROOT / "CONTRIBUTING.md"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
-SHELL_CONTROL = re.compile(r"^(?:if|elif|else|then|fi|for|while|until|do|done|case|esac)\b")
+# Lines that are only shell syntax: bare keywords, and `for`/`case` headers.
+SHELL_SYNTAX_ONLY = re.compile(r"^(?:then|else|fi|do|done|esac|;;|for\s+\S+\s+in\s+[^;]*;\s*do|case\s+.*\s+in)$")
+# `if`/`elif`/`while`/`until` headers: the condition is a real command.
+SHELL_CONDITION = re.compile(r"^(?:if|elif|while|until)\s+(?:!\s+)?(?P<condition>.+?);\s*(?:then|do)$")
 OPENING_FENCE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
 
 
@@ -133,15 +136,26 @@ def documented_steps(guide: str) -> set[tuple[str | None, str]]:
 def shell_commands(script: str) -> list[str]:
     """Split a script into normalized commands, joining `\\` line continuations.
 
-    Lines that are shell control-flow syntax (if/then/else/fi, loops, case)
-    are skipped, so only the commands inside them are compared.
+    Comment lines and lines that are only shell syntax (bare keywords, `for`
+    and `case` headers) are skipped. An `if`/`while` header contributes its
+    condition as a command unless it is a `[ ... ]`/`test` check. Any other
+    line, including a one-line conditional, is kept whole, so a command
+    cannot hide inside control flow.
     """
     commands: list[str] = []
     pending = ""
     for line in script.splitlines():
         stripped = line.strip()
-        if not pending and SHELL_CONTROL.match(stripped):
-            continue
+        if not pending:
+            if stripped.startswith("#") or SHELL_SYNTAX_ONLY.match(stripped):
+                continue
+            header = SHELL_CONDITION.match(stripped)
+            if header:
+                condition = header.group("condition")
+                # `[ ... ]` and `test` are checks, not commands a guide documents.
+                if not re.match(r"^(?:\[|test\s)", condition):
+                    commands.append(normalize(condition))
+                continue
         if stripped.endswith("\\"):
             pending += stripped[:-1] + " "
             continue
@@ -285,6 +299,30 @@ class DriftCheckParserTests(unittest.TestCase):
             ]
         )
         self.assertEqual(shell_commands(script), ["go test ./...", "echo missing", "make -C $d"])
+
+    def test_control_flow_keeps_real_commands_and_one_liners(self) -> None:
+        script = "\n".join(
+            [
+                "# a shell comment",
+                "if ! cargo fmt --check; then",
+                "  exit 1",
+                "fi",
+                "while make check; do",
+                "  sleep 1",
+                "done",
+                "if [ -f go.sum ]; then go test ./...; fi",
+            ]
+        )
+        self.assertEqual(
+            shell_commands(script),
+            [
+                "cargo fmt --check",
+                "exit 1",
+                "make check",
+                "sleep 1",
+                "if [ -f go.sum ]; then go test ./...; fi",
+            ],
+        )
 
     def test_component_inventory_is_the_where_things_live_section(self) -> None:
         guide = "\n".join(
