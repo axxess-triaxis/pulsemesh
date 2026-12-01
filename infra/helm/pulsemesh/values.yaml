@@ -15,3 +15,8 @@ api:
     limits:
       cpu: 500m
       memory: 512Mi
+authentication:
+  authority: ""
+  audience: ""
+  tenantClaim: tenant_id
+  tokenUse: ""

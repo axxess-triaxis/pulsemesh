@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -7,8 +9,60 @@ using OpenTelemetry.Trace;
 using PulseMesh.Api;
 
 var builder = WebApplication.CreateBuilder(args);
+var isDevelopment = builder.Environment.IsDevelopment();
 var connectionString = builder.Configuration.GetConnectionString("Postgres")
     ?? throw new InvalidOperationException("ConnectionStrings:Postgres must be configured.");
+
+if (!isDevelopment)
+{
+    var authority = builder.Configuration["Authentication:Authority"];
+    var audience = builder.Configuration["Authentication:Audience"];
+    var tenantClaim = builder.Configuration["Authentication:TenantClaim"] ?? "tenant_id";
+    var tokenUse = builder.Configuration["Authentication:TokenUse"];
+    if (string.IsNullOrWhiteSpace(authority)
+        || string.IsNullOrWhiteSpace(audience)
+        || string.IsNullOrWhiteSpace(tokenUse))
+    {
+        throw new InvalidOperationException(
+            "Authentication:Authority, Authentication:Audience, and Authentication:TokenUse must be configured outside Development.");
+    }
+
+    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.Authority = authority;
+            options.RequireHttpsMetadata = true;
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters.ValidateIssuer = true;
+            options.TokenValidationParameters.ValidateIssuerSigningKey = true;
+            options.TokenValidationParameters.ValidateLifetime = true;
+            options.TokenValidationParameters.ValidateAudience = false;
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = context =>
+                {
+                    if (context.Principal is null
+                        || !OidcTokenClaims.HasExpectedAudience(context.Principal, audience, tokenUse))
+                    {
+                        context.Fail("Token audience or token use is invalid.");
+                    }
+
+                    return Task.CompletedTask;
+                }
+            };
+        });
+    builder.Services.AddAuthorization(options =>
+    {
+        options.FallbackPolicy = new AuthorizationPolicyBuilder()
+            .RequireAuthenticatedUser()
+            .RequireAssertion(context =>
+            {
+                var tenantId = context.User.FindFirst(tenantClaim)?.Value;
+                return !string.IsNullOrWhiteSpace(tenantId) && tenantId.Length <= TenantContext.MaxLength;
+            })
+            .Build();
+    });
+}
 
 builder.Services.AddDbContext<IncidentDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddOpenTelemetry()
@@ -41,17 +95,24 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.UseCors();
+if (!isDevelopment)
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapGet("/health/ready", async (IncidentDbContext database, CancellationToken cancellationToken) =>
     await database.Database.CanConnectAsync(cancellationToken)
         ? (IResult)Results.Ok(new { status = "ready" })
-        : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+        : Results.StatusCode(StatusCodes.Status503ServiceUnavailable))
+    .AllowAnonymous();
 
 app.MapGet("/api/v1/incidents", async (
     HttpRequest httpRequest,
@@ -59,7 +120,7 @@ app.MapGet("/api/v1/incidents", async (
     IConfiguration configuration,
     CancellationToken cancellationToken) =>
 {
-    var tenantId = GetDevelopmentTenantId(httpRequest, configuration);
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
     var incidents = await database.Incidents
         .Where(incident => incident.TenantId == tenantId)
         .OrderByDescending(incident => incident.CreatedAt)
@@ -75,7 +136,7 @@ app.MapGet("/api/v1/incidents/{id:guid}", async (
     IConfiguration configuration,
     CancellationToken cancellationToken) =>
 {
-    var tenantId = GetDevelopmentTenantId(httpRequest, configuration);
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
     var incident = await database.Incidents.FirstOrDefaultAsync(
         candidate => candidate.Id == id && candidate.TenantId == tenantId,
         cancellationToken);
@@ -102,7 +163,7 @@ app.MapPost("/api/v1/incidents", async (
         return (IResult)Results.ValidationProblem(errors);
     }
 
-    var tenantId = GetDevelopmentTenantId(httpRequest, configuration);
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
 
     var incident = new Incident
     {
@@ -150,18 +211,5 @@ app.MapPost("/api/v1/incidents", async (
 }).WithName("SubmitIncident");
 
 app.Run();
-
-static string GetDevelopmentTenantId(HttpRequest request, IConfiguration configuration)
-{
-    var tenantId = request.Headers["X-Tenant-Id"].FirstOrDefault()
-        ?? configuration["Tenant:DevelopmentTenantId"]
-        ?? "local-demo";
-    if (tenantId.Length is 0 or > 128)
-    {
-        throw new BadHttpRequestException("X-Tenant-Id must be between 1 and 128 characters.");
-    }
-
-    return tenantId;
-}
 
 public partial class Program { }

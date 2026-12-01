@@ -13,9 +13,12 @@ Rust processor validates and forwards events; the Python service provides a
 deliberately non-generative triage boundary until tenant-scoped retrieval and
 model evaluation are implemented.
 
-All current identity and tenant handling is development-only. Do not expose
-the local stack to untrusted networks or enter real incident or personal data.
-See `docs/THREAT_MODEL.md` and the implementation gates before deployment.
+Local Compose uses `X-Tenant-Id` as a development-only tenant selector. Outside
+Development, the API requires configured OIDC/JWT validation and derives tenant
+identity from a verified claim. The UI login, RBAC, and full cross-service
+tenant isolation are not complete, so the stack is not production-ready. Do not
+enter real incident or personal data. See `docs/THREAT_MODEL.md` and the
+deployment release gates.
 
 ## Technology map
 
@@ -41,7 +44,13 @@ docker compose up --build
 Open the Angular control room at `http://localhost:4200`. The API is at
 `http://localhost:8080`; OpenAPI UI and JSON are at `/swagger` and
 `/swagger/v1/swagger.json`. PostgreSQL, Redis, Redpanda, and the OTLP collector
-are also exposed for local development. Use only synthetic incident details.
+are bound to `127.0.0.1` for local development. Use only synthetic incident details.
+New PostgreSQL volumes use the Compose default password
+`pulsemesh-local-only`. Existing volumes retain the password set when they were
+initialized; set `PULSEMESH_LOCAL_DB_PASSWORD` to that same value. To discard
+the local database and recreate it with the current default, run
+`docker compose down -v` before starting the stack again (this deletes local
+database data).
 
 To start the optional Apache data profile:
 
@@ -85,6 +94,8 @@ The backlog in `docs/IMPLEMENTATION_PLAN.md` is the authoritative delivery
 sequence. Authentication/OIDC, production tenant isolation, complete audit
 workflows, AI retrieval, Apache Iceberg jobs, cross-service tracing, deployment
 hardening, and measured production SLOs are not yet complete.
+See `docs/DEPLOYMENT_PLAN.md` for the recommended AWS target architecture,
+release gates, and staged path to production.
 
 ## License
 

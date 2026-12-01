@@ -17,7 +17,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
     ports:
-      - "29092:9092"
+      - "127.0.0.1:29092:9092"
 
   flink-jobmanager:
     image: flink:1.20.2-scala_2.12-java17
@@ -28,7 +28,7 @@ services:
         jobmanager.rpc.address: flink-jobmanager
         jobmanager.bind-host: 0.0.0.0
     ports:
-      - "8083:8081"
+      - "127.0.0.1:8083:8081"
     depends_on:
       - kafka
 
@@ -51,8 +51,8 @@ services:
     environment:
       SPARK_MASTER_HOST: spark-master
     ports:
-      - "7077:7077"
-      - "8084:8080"
+      - "127.0.0.1:7077:7077"
+      - "127.0.0.1:8084:8080"
 
   spark-worker:
     image: apache/spark:3.5.7
@@ -64,12 +64,28 @@ services:
   airflow-init:
     image: apache/airflow:2.10.5-python3.12
     profiles: ["apache"]
-    command: ["bash", "-c", "airflow db migrate"]
+    command:
+      - bash
+      - -c
+      - |
+        airflow db migrate &&
+        if ! airflow users list --output json | python -c 'import json, sys; data = json.load(sys.stdin); sys.exit(0 if any(user.get("username") == sys.argv[1] for user in data) else 1)' "$${PULSEMESH_LOCAL_AIRFLOW_USERNAME:-admin}"; then
+          airflow users create \
+            --username "$${PULSEMESH_LOCAL_AIRFLOW_USERNAME:-admin}" \
+            --firstname "PulseMesh" \
+            --lastname "Local" \
+            --role "Admin" \
+            --email "$${PULSEMESH_LOCAL_AIRFLOW_EMAIL:-admin@local.invalid}" \
+            --password "$${PULSEMESH_LOCAL_AIRFLOW_PASSWORD:-admin}";
+        fi
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${PULSEMESH_LOCAL_AIRFLOW_DB_PASSWORD:-pulsemesh-local-only}@airflow-postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+      PULSEMESH_LOCAL_AIRFLOW_USERNAME: ${PULSEMESH_LOCAL_AIRFLOW_USERNAME:-admin}
+      PULSEMESH_LOCAL_AIRFLOW_PASSWORD: ${PULSEMESH_LOCAL_AIRFLOW_PASSWORD:-admin}
+      PULSEMESH_LOCAL_AIRFLOW_EMAIL: ${PULSEMESH_LOCAL_AIRFLOW_EMAIL:-admin@local.invalid}
     volumes:
       - ./infra/apache/dags:/opt/airflow/dags:ro
     depends_on:
@@ -85,7 +101,7 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${PULSEMESH_LOCAL_AIRFLOW_DB_PASSWORD:-pulsemesh-local-only}@airflow-postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     ports:
-      - "8085:8080"
+      - "127.0.0.1:8085:8080"
     volumes:
       - ./infra/apache/dags:/opt/airflow/dags:ro
     depends_on:

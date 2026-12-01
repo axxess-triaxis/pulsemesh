@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "pulsemesh.name" . }}-api
+  name: {{ include "pulsemesh.apiName" . }}
   labels:
     {{- include "pulsemesh.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
@@ -9,12 +9,16 @@ spec:
   replicas: {{ .Values.api.replicaCount }}
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "pulsemesh.name" . }}
+      app.kubernetes.io/name: {{ include "pulsemesh.fullname" . }}
+      {{- if ne .Release.Name "pulsemesh" }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- end }}
       app.kubernetes.io/component: api
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "pulsemesh.name" . }}
+        app.kubernetes.io/name: {{ include "pulsemesh.fullname" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: api
     spec:
       securityContext:
@@ -33,8 +37,18 @@ spec:
             - name: tmp
               mountPath: /tmp
           env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
             - name: ASPNETCORE_URLS
               value: http://+:8080
+            - name: Authentication__Authority
+              value: {{ .Values.authentication.authority | quote }}
+            - name: Authentication__Audience
+              value: {{ .Values.authentication.audience | quote }}
+            - name: Authentication__TenantClaim
+              value: {{ .Values.authentication.tenantClaim | quote }}
+            - name: Authentication__TokenUse
+              value: {{ required "authentication.tokenUse is required" .Values.authentication.tokenUse | quote }}
             - name: ConnectionStrings__Postgres
               valueFrom:
                 secretKeyRef:
@@ -67,14 +81,17 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "pulsemesh.name" . }}-api
+  name: {{ include "pulsemesh.apiName" . }}
   labels:
     {{- include "pulsemesh.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
 spec:
   type: {{ .Values.api.service.type }}
   selector:
-    app.kubernetes.io/name: {{ include "pulsemesh.name" . }}
+    app.kubernetes.io/name: {{ include "pulsemesh.fullname" . }}
+    {{- if ne .Release.Name "pulsemesh" }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- end }}
     app.kubernetes.io/component: api
   ports:
     - name: http

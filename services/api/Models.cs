@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 
 namespace PulseMesh.Api;
 
@@ -58,4 +61,51 @@ public sealed record IncidentSubmittedPayload(
 public static class JsonOptions
 {
     public static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+}
+
+public static class TenantContext
+{
+    public const int MaxLength = 128;
+
+    public static string FromRequest(
+        HttpRequest request,
+        IConfiguration configuration,
+        bool isDevelopment)
+    {
+        var tenantId = isDevelopment
+            ? request.Headers["X-Tenant-Id"].FirstOrDefault()
+                ?? configuration["Tenant:DevelopmentTenantId"]
+                ?? "local-demo"
+            : request.HttpContext.User.FindFirst(
+                configuration["Authentication:TenantClaim"] ?? "tenant_id")?.Value;
+
+        if (string.IsNullOrWhiteSpace(tenantId) || tenantId.Length > MaxLength)
+        {
+            var message = isDevelopment
+                ? "X-Tenant-Id must be between 1 and 128 characters."
+                : "A valid tenant claim is required.";
+            throw new BadHttpRequestException(
+                message,
+                isDevelopment ? StatusCodes.Status400BadRequest : StatusCodes.Status403Forbidden);
+        }
+
+        return tenantId;
+    }
+}
+
+public static class OidcTokenClaims
+{
+    public static bool HasExpectedAudience(
+        ClaimsPrincipal principal,
+        string expectedAudience,
+        string? expectedTokenUse)
+    {
+        var audiences = principal.FindAll("aud").Select(claim => claim.Value).ToArray();
+        var audienceMatches = audiences.Length > 0
+            ? audiences.Contains(expectedAudience, StringComparer.Ordinal)
+            : principal.FindFirst("client_id")?.Value == expectedAudience;
+        var tokenUseMatches = string.IsNullOrWhiteSpace(expectedTokenUse)
+            || principal.FindFirst("token_use")?.Value == expectedTokenUse;
+        return audienceMatches && tokenUseMatches;
+    }
 }

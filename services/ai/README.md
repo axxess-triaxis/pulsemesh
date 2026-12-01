@@ -5,5 +5,9 @@ retrieval and a reviewed model adapter are available, triage returns
 `insufficient_evidence`, no recommendation, and requires human approval. It
 does not execute actions or call an external model.
 
-Run focused tests with `python -m pip install -r requirements-dev.txt` followed
-by `python -m pytest tests`, from this directory.
+From the repository root, install focused test dependencies and run the AI tests:
+
+```sh
+python -m pip install -r services/ai/requirements-dev.txt
+python -m pytest services/ai/tests
+```
