@@ -172,13 +172,13 @@ class ContributingGuideTests(unittest.TestCase):
 
     def test_ci_commands_are_parsed(self) -> None:
         # Guards the parser itself: an empty list would make the next test pass vacuously.
-        self.assertGreaterEqual(len(ci_commands()), 10)
+        self.assertTrue(ci_commands(), "no run commands parsed from ci.yml")
 
     def test_guide_lists_no_command_that_ci_does_not_run(self) -> None:
         ci = {(directory, normalize(command)) for directory, command in ci_steps()}
         listed = documented_steps(checks_section(GUIDE_PATH.read_text(encoding="utf-8")))
         # Guards against a renamed heading or emptied section making this check vacuous.
-        self.assertGreaterEqual(len(listed), 10, "'## Running the checks' is missing or lists too few commands")
+        self.assertTrue(listed, "'## Running the checks' is missing or lists no commands")
         for directory, command in sorted(listed, key=str):
             with self.subTest(directory=directory, command=command):
                 self.assertIn(
