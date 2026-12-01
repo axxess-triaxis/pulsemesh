@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_PATH = ROOT / "CONTRIBUTING.md"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
-FENCE = re.compile(r"^\s*```")
+OPENING_FENCE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
 
 
 def normalize(text: str) -> str:
@@ -39,13 +39,23 @@ def parse_run_commands(workflow: str) -> list[str]:
 
 
 def documented_commands(guide: str) -> set[str]:
-    """Return the normalized lines inside fenced code blocks of the guide."""
+    """Return the normalized lines inside fenced code blocks of the guide.
+
+    Follows CommonMark fences: a block opened by N backticks or tildes closes
+    only on a line of at least N of the same character and nothing else.
+    """
     documented: set[str] = set()
-    inside = False
+    open_fence: str | None = None
     for line in guide.splitlines():
-        if FENCE.match(line):
-            inside = not inside
-        elif inside and line.strip():
+        if open_fence is None:
+            match = OPENING_FENCE.match(line)
+            if match:
+                open_fence = match.group("fence")
+            continue
+        closing = re.fullmatch(r" {0,3}(?P<fence>`+|~+)\s*", line)
+        if closing and closing.group("fence")[0] == open_fence[0] and len(closing.group("fence")) >= len(open_fence):
+            open_fence = None
+        elif line.strip():
             documented.add(normalize(line))
     return documented
 
@@ -124,6 +134,27 @@ class DriftCheckParserTests(unittest.TestCase):
             ]
         )
         self.assertEqual(parse_run_commands(workflow), ["go test ./...", 'echo "#not-a-comment"'])
+
+    def test_fence_closes_only_on_a_matching_fence(self) -> None:
+        guide = "\n".join(
+            [
+                "````markdown",
+                "```",
+                "inside the outer fence",
+                "````",
+                "make lint",
+                "~~~sh",
+                "````",
+                "go test ./...",
+                "~~~",
+                "npm ci",
+            ]
+        )
+        documented = documented_commands(guide)
+        self.assertIn("inside the outer fence", documented)
+        self.assertIn("go test ./...", documented)
+        self.assertNotIn("make lint", documented)
+        self.assertNotIn("npm ci", documented)
 
     def test_only_whole_fenced_lines_count_as_documented(self) -> None:
         guide = "\n".join(

@@ -69,7 +69,8 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
   `test_guide_names_every_app_and_service`, `test_ci_commands_are_parsed`,
   `test_guide_links_the_roadmap_status`). Its parser is tested by
   `test_block_scalar_run_steps_yield_each_command`,
-  `test_yaml_comments_are_not_part_of_the_command`, and
+  `test_yaml_comments_are_not_part_of_the_command`,
+  `test_fence_closes_only_on_a_matching_fence`, and
   `test_only_whole_fenced_lines_count_as_documented`.
 
 ## Phase 2: Domain API
@@ -221,7 +222,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Suite | Command | Local result |
 |---|---|---|
 | Contracts | `python -m unittest discover -s tests/contracts` | 4 tests, OK |
-| Contributor guide | `python -m unittest discover -s tests/docs` | 7 tests, OK |
+| Contributor guide | `python -m unittest discover -s tests/docs` | 8 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
