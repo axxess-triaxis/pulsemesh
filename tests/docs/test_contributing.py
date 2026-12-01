@@ -38,13 +38,27 @@ def checks_section(guide: str) -> str:
     """Text of the '## Running the checks' section, up to the next '## ' heading."""
     section: list[str] = []
     inside = False
+    open_fence: str | None = None
     for line in guide.splitlines():
-        if line.startswith("## "):
+        if open_fence is None and line.startswith("## "):
             inside = line.strip() == "## Running the checks"
             continue
+        if open_fence is None:
+            match = OPENING_FENCE.match(line)
+            if match:
+                open_fence = match.group("fence")
+        elif is_closing_fence(line, open_fence):
+            open_fence = None
         if inside:
             section.append(line)
     return "\n".join(section)
+
+
+def is_closing_fence(line: str, open_fence: str) -> bool:
+    closing = re.fullmatch(r" {0,3}(?P<fence>`+|~+)\s*", line)
+    return bool(
+        closing and closing.group("fence")[0] == open_fence[0] and len(closing.group("fence")) >= len(open_fence)
+    )
 
 
 def parse_run_steps(workflow: str) -> list[tuple[str, str]]:
@@ -98,8 +112,7 @@ def documented_steps(guide: str) -> set[tuple[str | None, str]]:
                 context = FROM_DIRECTORY.search(line)
                 directory = normalize_directory(context.group("directory")) if context else None
             continue
-        closing = re.fullmatch(r" {0,3}(?P<fence>`+|~+)\s*", line)
-        if closing and closing.group("fence")[0] == open_fence[0] and len(closing.group("fence")) >= len(open_fence):
+        if is_closing_fence(line, open_fence):
             open_fence = None
         elif line.strip():
             documented.add((directory, normalize(line)))
@@ -140,9 +153,10 @@ class ContributingGuideTests(unittest.TestCase):
 
     def test_guide_lists_no_command_that_ci_does_not_run(self) -> None:
         ci = {(directory, normalize(command)) for directory, command in ci_steps()}
-        for directory, command in sorted(
-            documented_steps(checks_section(GUIDE_PATH.read_text(encoding="utf-8"))), key=str
-        ):
+        listed = documented_steps(checks_section(GUIDE_PATH.read_text(encoding="utf-8")))
+        # Guards against a renamed heading or emptied section making this check vacuous.
+        self.assertGreaterEqual(len(listed), 10, "'## Running the checks' is missing or lists too few commands")
+        for directory, command in sorted(listed, key=str):
             with self.subTest(directory=directory, command=command):
                 self.assertIn(
                     (directory, command),
@@ -298,6 +312,20 @@ class DriftCheckParserTests(unittest.TestCase):
             ]
         )
         self.assertEqual(documented_steps(checks_section(guide)), {("", "npm ci")})
+
+    def test_checks_section_ignores_headings_inside_code_blocks(self) -> None:
+        guide = "\n".join(
+            [
+                "## Running the checks",
+                "Root (from the repository root):",
+                "```sh",
+                "## a shell comment, not a heading",
+                "npm ci",
+                "```",
+                "## Making a change",
+            ]
+        )
+        self.assertIn(("", "npm ci"), documented_steps(checks_section(guide)))
 
     def test_documented_commands_take_the_directory_named_before_their_block(self) -> None:
         guide = "\n".join(

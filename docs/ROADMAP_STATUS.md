@@ -77,6 +77,7 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
   `test_run_steps_carry_their_working_directory`,
   `test_workflow_default_directory_applies_below_job_and_step_overrides`,
   `test_checks_section_stops_at_the_next_heading`,
+  `test_checks_section_ignores_headings_inside_code_blocks`,
   `test_documented_commands_take_the_directory_named_before_their_block`, and
   `test_only_whole_fenced_lines_count_as_documented`.
 
@@ -229,7 +230,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Suite | Command | Local result |
 |---|---|---|
 | Contracts | `python -m unittest discover -s tests/contracts` | 4 tests, OK |
-| Contributor guide | `python -m unittest discover -s tests/docs` | 13 tests, OK |
+| Contributor guide | `python -m unittest discover -s tests/docs` | 14 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
