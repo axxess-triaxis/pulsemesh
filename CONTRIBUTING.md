@@ -99,7 +99,9 @@ docker compose -f docker-compose.yml -f docker-compose.apache.yml --profile apac
 
 ## Reporting security issues
 
-Do not describe a vulnerability in a public issue or pull request. Open an
-issue asking the maintainers for a private contact, without details, and share
-the details only through that private channel. See `docs/THREAT_MODEL.md` for
-the current threat model and known gaps.
+This repository has no private vulnerability reporting channel yet: GitHub
+private vulnerability reporting is turned off and no security contact is
+published. Until one exists, do not post vulnerability details in issues, pull
+requests, or discussions, and do not open a public issue that says a
+vulnerability exists. Setting up a private channel is an open item. See
+`docs/THREAT_MODEL.md` for the current threat model and known gaps.

@@ -23,7 +23,7 @@ Where a bullet covers several things with different statuses, it is split.
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
 | 5. Stream processing | 2 | 0 | 0 | 4 |
-| 6. Production practices | 2 | 2 | 2 | 5 |
+| 6. Production practices | 2 | 3 | 2 | 5 |
 
 Counts are per split item, so they add up to more than the number of bullets.
 
@@ -67,7 +67,9 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
   with this file. `tests/docs/test_contributing.py` fails if a CI command, app,
   or service is missing from it (`test_guide_documents_every_ci_command`,
   `test_guide_names_every_app_and_service`, `test_ci_commands_are_parsed`,
-  `test_guide_links_the_roadmap_status`).
+  `test_guide_links_the_roadmap_status`). Its parser is tested by
+  `test_block_scalar_run_steps_yield_each_command` and
+  `test_only_whole_fenced_lines_count_as_documented`.
 
 ## Phase 2: Domain API
 
@@ -171,10 +173,13 @@ opens a WebSocket.
 
 **Add OpenID Connect and role-based authorization**
 
-- API token validation: **Built + tested.** JWT bearer setup outside
-  Development in `Program.cs`, with `OidcTokenClaims` and the tenant claim in
-  `Models.cs`. Tests: the five `Oidc*` tests and the three `*TenantContext*`
-  tests in `IncidentContractTests`.
+- API token claim checks: **Built + tested.** `OidcTokenClaims` (audience and
+  token use) and `TenantContext` (tenant claim) in `Models.cs`. Tests: the five
+  `Oidc*` tests and the three `*TenantContext*` tests in `IncidentContractTests`.
+  They call these helpers directly.
+- API JWT handler wiring: **Built without tests.** The `AddJwtBearer` setup in
+  `Program.cs` covers issuer, signing key, lifetime, and the `OnTokenValidated`
+  rejection. No test sends a token through it.
 - Frontend login (authorization code + PKCE): **Missing.**
 - Role-based authorization: **Missing.** The only policy is "authenticated with
   a tenant claim".
@@ -215,7 +220,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Suite | Command | Local result |
 |---|---|---|
 | Contracts | `python -m unittest discover -s tests/contracts` | 4 tests, OK |
-| Contributor guide | `python -m unittest discover -s tests/docs` | 4 tests, OK |
+| Contributor guide | `python -m unittest discover -s tests/docs` | 6 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
