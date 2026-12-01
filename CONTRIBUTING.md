@@ -1,0 +1,105 @@
+# Contributing to PulseMesh
+
+PulseMesh is a polyglot repository: one Angular app, four services in four
+languages, shared event contracts, and infrastructure. This guide covers how to
+get a working setup, run each suite exactly as CI does, and get a change merged.
+`README.md` covers what the platform does and how to run the full stack.
+
+Use only synthetic incident data in code, fixtures, tests, screenshots, and
+issues. Never commit secrets; local Compose defaults are development-only.
+
+## Where things live
+
+| Path | Language | Toolchain CI uses |
+|---|---|---|
+| `apps/web/` | Angular + TypeScript | Node 22, headless Chrome for Karma |
+| `services/api/` | .NET 10 + C# (tests in `services/api.tests/`) | .NET SDK 10.0 |
+| `services/live-gateway/` | Go | Go 1.23 |
+| `services/stream-processor/` | Rust | stable Rust; `rdkafka` builds librdkafka with CMake |
+| `services/ai/` | Python + FastAPI | Python 3.12 |
+| `contracts/events/` | JSON Schema | Python 3.12 + `jsonschema` |
+| `infra/` | Compose, Helm, Terraform, OpenTelemetry | Docker Compose |
+
+`ROADMAP.md` lists the planned phases. `docs/ROADMAP_STATUS.md` records which
+roadmap items are built and tested, with the files and tests behind each claim;
+update it when your change moves an item.
+
+## Running the checks
+
+Every command below is what `.github/workflows/ci.yml` runs.
+`tests/docs/test_contributing.py` fails if CI gains a command this guide does
+not list. You only need the toolchain for the part you are changing.
+
+Contracts, AI service, and this guide (from the repository root):
+
+```sh
+python -m pip install -r tests/contracts/requirements.txt
+python -m unittest discover -s tests/contracts
+python -m unittest discover -s tests/docs
+python -m pip install -r services/ai/requirements-dev.txt
+python -m pytest services/ai/tests
+```
+
+.NET API (from the repository root):
+
+```sh
+dotnet test services/api.tests/PulseMesh.Api.Tests.csproj
+```
+
+Go live gateway (from `services/live-gateway/`):
+
+```sh
+go test ./...
+```
+
+Rust stream processor (from `services/stream-processor/`):
+
+```sh
+cargo test
+```
+
+On Windows this needs the MSVC C++ build tools. Without them, `link.exe`
+resolves to Git Bash's `link` and the build fails. Running it in the
+`rust:1` container (with `cmake` installed) works too.
+
+Angular control room (from `apps/web/`):
+
+```sh
+npm ci
+npm run build
+npm test
+```
+
+`npm test` runs Karma with `ChromeHeadless`, so Chrome must be installed.
+
+Compose files (from the repository root):
+
+```sh
+docker compose config --quiet
+docker compose -f docker-compose.yml -f docker-compose.apache.yml --profile apache config --quiet
+```
+
+## Making a change
+
+1. Branch from `main`. Never commit directly to `main`.
+2. Fix bugs test-first: add a test that fails on `main` and shows the bug, then
+   make it pass in the same pull request.
+3. Changing an event? Event schemas are immutable once published. Add a new
+   versioned schema and example in `contracts/events/` instead of editing one,
+   and follow the compatibility policy in `contracts/events/README.md`. The
+   contract tests check every `*.example.json` against its schema.
+4. Keep each pull request to one concern, and say in the description what
+   changed, what did not, and the exact commands you ran with their results.
+5. A pull request is ready to merge when it is not a draft, has no conflicts,
+   every check has passed on a head that includes current `main`, and every
+   review thread is resolved. Merge with a merge commit, one pull request at a
+   time.
+6. Do not force-push shared branches. If a check fails, find out what failed
+   and why before you re-run it.
+
+## Reporting security issues
+
+Do not describe a vulnerability in a public issue or pull request. Open an
+issue asking the maintainers for a private contact, without details, and share
+the details only through that private channel. See `docs/THREAT_MODEL.md` for
+the current threat model and known gaps.
