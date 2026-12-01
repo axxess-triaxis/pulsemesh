@@ -68,11 +68,15 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
   directory CI runs it from), app,
   or service is missing from it (`test_guide_documents_every_ci_command`,
   `test_guide_names_every_app_and_service`, `test_ci_commands_are_parsed`,
-  `test_guide_links_the_roadmap_status`). Its parser is tested by
+  `test_guide_links_the_roadmap_status`), or if its "Running the checks" section
+  lists a command CI no longer runs (`test_guide_lists_no_command_that_ci_does_not_run`).
+  Its parser is tested by
   `test_block_scalar_run_steps_yield_each_command`,
   `test_yaml_comments_are_not_part_of_the_command`,
   `test_fence_closes_only_on_a_matching_fence`,
   `test_run_steps_carry_their_working_directory`,
+  `test_workflow_default_directory_applies_below_job_and_step_overrides`,
+  `test_checks_section_stops_at_the_next_heading`,
   `test_documented_commands_take_the_directory_named_before_their_block`, and
   `test_only_whole_fenced_lines_count_as_documented`.
 
@@ -225,7 +229,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Suite | Command | Local result |
 |---|---|---|
 | Contracts | `python -m unittest discover -s tests/contracts` | 4 tests, OK |
-| Contributor guide | `python -m unittest discover -s tests/docs` | 10 tests, OK |
+| Contributor guide | `python -m unittest discover -s tests/docs` | 13 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |

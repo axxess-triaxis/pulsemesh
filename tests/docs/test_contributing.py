@@ -29,6 +29,24 @@ def normalize_directory(directory: str | None) -> str:
     return (directory or "").strip().strip("/")
 
 
+def default_working_directory(scope: dict) -> str | None:
+    """`defaults.run.working-directory` of a workflow or job mapping."""
+    return ((scope.get("defaults") or {}).get("run") or {}).get("working-directory")
+
+
+def checks_section(guide: str) -> str:
+    """Text of the '## Running the checks' section, up to the next '## ' heading."""
+    section: list[str] = []
+    inside = False
+    for line in guide.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## Running the checks"
+            continue
+        if inside:
+            section.append(line)
+    return "\n".join(section)
+
+
 def parse_run_steps(workflow: str) -> list[tuple[str, str]]:
     """Return (working directory, command) for every `steps[].run` command.
 
@@ -36,13 +54,15 @@ def parse_run_steps(workflow: str) -> list[tuple[str, str]]:
     follow YAML rules. A multi-line `run` yields one command per line; a
     folded (`>`) scalar has already been joined into one line by YAML. The
     directory is the step's `working-directory`, else the job's
+    `defaults.run.working-directory`, else the workflow's
     `defaults.run.working-directory`, else the repository root ("").
     """
     document = yaml.safe_load(workflow) or {}
+    workflow_directory = default_working_directory(document)
     steps: list[tuple[str, str]] = []
     for job in (document.get("jobs") or {}).values():
         job = job or {}
-        job_directory = ((job.get("defaults") or {}).get("run") or {}).get("working-directory")
+        job_directory = default_working_directory(job) or workflow_directory
         for step in job.get("steps") or []:
             run = step.get("run") if isinstance(step, dict) else None
             if not isinstance(run, str):
@@ -117,6 +137,19 @@ class ContributingGuideTests(unittest.TestCase):
     def test_ci_commands_are_parsed(self) -> None:
         # Guards the parser itself: an empty list would make the next test pass vacuously.
         self.assertGreaterEqual(len(ci_commands()), 10)
+
+    def test_guide_lists_no_command_that_ci_does_not_run(self) -> None:
+        ci = {(directory, normalize(command)) for directory, command in ci_steps()}
+        for directory, command in sorted(
+            documented_steps(checks_section(GUIDE_PATH.read_text(encoding="utf-8"))), key=str
+        ):
+            with self.subTest(directory=directory, command=command):
+                self.assertIn(
+                    (directory, command),
+                    ci,
+                    f"CONTRIBUTING.md 'Running the checks' lists {command!r} (directory {directory!r}), "
+                    "which CI does not run there",
+                )
 
     def test_guide_documents_every_ci_command(self) -> None:
         documented = documented_steps(GUIDE_PATH.read_text(encoding="utf-8"))
@@ -216,6 +249,55 @@ class DriftCheckParserTests(unittest.TestCase):
                 ("", "docker compose config --quiet"),
             ],
         )
+
+    def test_workflow_default_directory_applies_below_job_and_step_overrides(self) -> None:
+        workflow = "\n".join(
+            [
+                "defaults:",
+                "  run:",
+                "    working-directory: apps/web",
+                "jobs:",
+                "  inherits:",
+                "    steps:",
+                "      - run: npm ci",
+                "  job-override:",
+                "    defaults:",
+                "      run:",
+                "        working-directory: services/ai",
+                "    steps:",
+                "      - run: pytest",
+                "      - run: go test ./...",
+                "        working-directory: services/live-gateway",
+            ]
+        )
+        self.assertEqual(
+            parse_run_steps(workflow),
+            [
+                ("apps/web", "npm ci"),
+                ("services/ai", "pytest"),
+                ("services/live-gateway", "go test ./..."),
+            ],
+        )
+
+    def test_checks_section_stops_at_the_next_heading(self) -> None:
+        guide = "\n".join(
+            [
+                "## Setup",
+                "```sh",
+                "outside before",
+                "```",
+                "## Running the checks",
+                "Root (from the repository root):",
+                "```sh",
+                "npm ci",
+                "```",
+                "## Making a change",
+                "```sh",
+                "outside after",
+                "```",
+            ]
+        )
+        self.assertEqual(documented_steps(checks_section(guide)), {("", "npm ci")})
 
     def test_documented_commands_take_the_directory_named_before_their_block(self) -> None:
         guide = "\n".join(
