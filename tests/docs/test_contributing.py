@@ -82,7 +82,7 @@ def parse_run_steps(workflow: str) -> list[tuple[str, str]]:
             if not isinstance(run, str):
                 continue
             directory = normalize_directory(step.get("working-directory") or job_directory)
-            steps.extend((directory, line.strip()) for line in run.splitlines() if line.strip())
+            steps.extend((directory, command) for command in shell_commands(run))
     return steps
 
 
@@ -103,20 +103,43 @@ def documented_steps(guide: str) -> set[tuple[str | None, str]]:
     documented: set[tuple[str | None, str]] = set()
     directory: str | None = None
     open_fence: str | None = None
+    block: list[str] = []
     for line in guide.splitlines():
         if open_fence is None:
             match = OPENING_FENCE.match(line)
             if match:
                 open_fence = match.group("fence")
+                block = []
             elif line.strip():
                 context = FROM_DIRECTORY.search(line)
                 directory = normalize_directory(context.group("directory")) if context else None
             continue
         if is_closing_fence(line, open_fence):
             open_fence = None
-        elif line.strip():
-            documented.add((directory, normalize(line)))
+            documented.update((directory, command) for command in shell_commands("\n".join(block)))
+        else:
+            block.append(line)
+    if open_fence is not None:
+        documented.update((directory, command) for command in shell_commands("\n".join(block)))
     return documented
+
+
+def shell_commands(script: str) -> list[str]:
+    """Split a script into normalized commands, joining `\\` line continuations."""
+    commands: list[str] = []
+    pending = ""
+    for line in script.splitlines():
+        stripped = line.strip()
+        if stripped.endswith("\\"):
+            pending += stripped[:-1] + " "
+            continue
+        command = normalize(pending + stripped)
+        pending = ""
+        if command:
+            commands.append(command)
+    if pending.strip():
+        commands.append(normalize(pending))
+    return commands
 
 
 def documented_commands(guide: str) -> set[str]:
@@ -204,6 +227,33 @@ class DriftCheckParserTests(unittest.TestCase):
             ]
         )
         self.assertEqual(parse_run_commands(workflow), ["npm ci", "make lint", "make vet", "go test ./..."])
+
+    def test_backslash_continuations_form_one_command(self) -> None:
+        workflow = "\n".join(
+            [
+                "jobs:",
+                "  api:",
+                "    steps:",
+                "      - run: |",
+                "          dotnet test \\",
+                "            services/api.tests/PulseMesh.Api.Tests.csproj",
+                "          echo done",
+            ]
+        )
+        guide = "\n".join(
+            [
+                "API (from the repository root):",
+                "```sh",
+                "dotnet test \\",
+                "  services/api.tests/PulseMesh.Api.Tests.csproj",
+                "```",
+            ]
+        )
+        self.assertEqual(
+            parse_run_commands(workflow),
+            ["dotnet test services/api.tests/PulseMesh.Api.Tests.csproj", "echo done"],
+        )
+        self.assertIn(("", "dotnet test services/api.tests/PulseMesh.Api.Tests.csproj"), documented_steps(guide))
 
     def test_yaml_comments_are_not_part_of_the_command(self) -> None:
         workflow = "\n".join(
