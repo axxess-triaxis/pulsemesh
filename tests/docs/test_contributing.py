@@ -14,6 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_PATH = ROOT / "CONTRIBUTING.md"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
+SHELL_CONTROL = re.compile(r"^(?:if|elif|else|then|fi|for|while|until|do|done|case|esac)\b")
 OPENING_FENCE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
 
 
@@ -35,13 +36,18 @@ def default_working_directory(scope: dict) -> str | None:
 
 
 def checks_section(guide: str) -> str:
-    """Text of the '## Running the checks' section, up to the next '## ' heading."""
-    section: list[str] = []
+    """Text of the '## Running the checks' section."""
+    return section(guide, "Running the checks")
+
+
+def section(guide: str, heading: str) -> str:
+    """Text under '## <heading>' up to the next '## ' heading outside a code block."""
+    lines: list[str] = []
     inside = False
     open_fence: str | None = None
     for line in guide.splitlines():
         if open_fence is None and line.startswith("## "):
-            inside = line.strip() == "## Running the checks"
+            inside = line.strip() == f"## {heading}"
             continue
         if open_fence is None:
             match = OPENING_FENCE.match(line)
@@ -50,8 +56,8 @@ def checks_section(guide: str) -> str:
         elif is_closing_fence(line, open_fence):
             open_fence = None
         if inside:
-            section.append(line)
-    return "\n".join(section)
+            lines.append(line)
+    return "\n".join(lines)
 
 
 def is_closing_fence(line: str, open_fence: str) -> bool:
@@ -125,11 +131,17 @@ def documented_steps(guide: str) -> set[tuple[str | None, str]]:
 
 
 def shell_commands(script: str) -> list[str]:
-    """Split a script into normalized commands, joining `\\` line continuations."""
+    """Split a script into normalized commands, joining `\\` line continuations.
+
+    Lines that are shell control-flow syntax (if/then/else/fi, loops, case)
+    are skipped, so only the commands inside them are compared.
+    """
     commands: list[str] = []
     pending = ""
     for line in script.splitlines():
         stripped = line.strip()
+        if not pending and SHELL_CONTROL.match(stripped):
+            continue
         if stripped.endswith("\\"):
             pending += stripped[:-1] + " "
             continue
@@ -200,9 +212,13 @@ class ContributingGuideTests(unittest.TestCase):
                 )
 
     def test_guide_names_every_app_and_service(self) -> None:
+        inventory = section(GUIDE_PATH.read_text(encoding="utf-8"), "Where things live")
+        self.assertTrue(inventory, "'## Where things live' is missing")
         for directory in component_directories():
             with self.subTest(directory=directory):
-                self.assertIn(directory, self.guide, f"CONTRIBUTING.md does not mention {directory}")
+                self.assertIn(
+                    directory, inventory, f"CONTRIBUTING.md 'Where things live' does not list {directory}"
+                )
 
     def test_guide_links_the_roadmap_status(self) -> None:
         self.assertIn("docs/ROADMAP_STATUS.md", self.guide, "CONTRIBUTING.md must link docs/ROADMAP_STATUS.md")
@@ -254,6 +270,34 @@ class DriftCheckParserTests(unittest.TestCase):
             ["dotnet test services/api.tests/PulseMesh.Api.Tests.csproj", "echo done"],
         )
         self.assertIn(("", "dotnet test services/api.tests/PulseMesh.Api.Tests.csproj"), documented_steps(guide))
+
+    def test_shell_control_flow_lines_are_not_commands(self) -> None:
+        script = "\n".join(
+            [
+                'if [ -f go.sum ]; then',
+                "  go test ./...",
+                "else",
+                "  echo missing",
+                "fi",
+                "for d in a b; do",
+                "  make -C $d",
+                "done",
+            ]
+        )
+        self.assertEqual(shell_commands(script), ["go test ./...", "echo missing", "make -C $d"])
+
+    def test_component_inventory_is_the_where_things_live_section(self) -> None:
+        guide = "\n".join(
+            [
+                "## Where things live",
+                "| `services/api/` | .NET |",
+                "## Running the checks",
+                "Gateway (from `services/live-gateway/`):",
+            ]
+        )
+        inventory = section(guide, "Where things live")
+        self.assertIn("services/api/", inventory)
+        self.assertNotIn("services/live-gateway/", inventory)
 
     def test_yaml_comments_are_not_part_of_the_command(self) -> None:
         workflow = "\n".join(
