@@ -9,11 +9,11 @@ import re
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_PATH = ROOT / "CONTRIBUTING.md"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
-RUN_LINE = re.compile(r"^(?P<indent>\s*)(?:-\s+)?run:\s*(?P<command>\S.*?)\s*$")
-BLOCK_SCALAR = re.compile(r"^(?P<style>[|>])[+-]?$")
 FENCE = re.compile(r"^\s*```")
 
 
@@ -22,35 +22,19 @@ def normalize(text: str) -> str:
 
 
 def parse_run_commands(workflow: str) -> list[str]:
-    """Return every shell command in the workflow's `run:` steps.
+    """Return every shell command in the workflow's `steps[].run` values.
 
-    Handles same-line commands and block scalars: `|` yields one command per
-    line, and `>` folds its lines into a single command.
+    The workflow is parsed as YAML, so comments, quoting, and block scalars
+    follow YAML rules. A multi-line `run` yields one command per line; a
+    folded (`>`) scalar has already been joined into one line by YAML.
     """
-    lines = workflow.splitlines()
+    document = yaml.safe_load(workflow) or {}
     commands: list[str] = []
-    index = 0
-    while index < len(lines):
-        match = RUN_LINE.match(lines[index])
-        index += 1
-        if not match:
-            continue
-        block = BLOCK_SCALAR.match(match.group("command"))
-        if not block:
-            commands.append(match.group("command"))
-            continue
-        key_column = match.group(0).index("run:")
-        body: list[str] = []
-        while index < len(lines) and (
-            not lines[index].strip() or len(lines[index]) - len(lines[index].lstrip()) > key_column
-        ):
-            if lines[index].strip():
-                body.append(lines[index].strip())
-            index += 1
-        if block.group("style") == ">":
-            commands.append(" ".join(body))
-        else:
-            commands.extend(body)
+    for job in (document.get("jobs") or {}).values():
+        for step in (job or {}).get("steps") or []:
+            run = step.get("run") if isinstance(step, dict) else None
+            if isinstance(run, str):
+                commands.extend(line.strip() for line in run.splitlines() if line.strip())
     return commands
 
 
@@ -113,6 +97,8 @@ class DriftCheckParserTests(unittest.TestCase):
     def test_block_scalar_run_steps_yield_each_command(self) -> None:
         workflow = "\n".join(
             [
+                "jobs:",
+                "  web:",
                 "    steps:",
                 "      - run: npm ci",
                 "      - run: |",
@@ -126,6 +112,18 @@ class DriftCheckParserTests(unittest.TestCase):
             ]
         )
         self.assertEqual(parse_run_commands(workflow), ["npm ci", "make lint", "make vet", "go test ./..."])
+
+    def test_yaml_comments_are_not_part_of_the_command(self) -> None:
+        workflow = "\n".join(
+            [
+                "jobs:",
+                "  gateway:",
+                "    steps:",
+                "      - run: go test ./... # run gateway tests",
+                "      - run: 'echo \"#not-a-comment\"'",
+            ]
+        )
+        self.assertEqual(parse_run_commands(workflow), ["go test ./...", 'echo "#not-a-comment"'])
 
     def test_only_whole_fenced_lines_count_as_documented(self) -> None:
         guide = "\n".join(
