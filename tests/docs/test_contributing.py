@@ -166,7 +166,7 @@ class ContributingGuideTests(unittest.TestCase):
                 )
 
     def test_guide_documents_every_ci_command(self) -> None:
-        documented = documented_steps(GUIDE_PATH.read_text(encoding="utf-8"))
+        documented = documented_steps(checks_section(GUIDE_PATH.read_text(encoding="utf-8")))
         for directory, command in ci_steps():
             where = f"`{directory}/`" if directory else "the repository root"
             with self.subTest(directory=directory, command=command):
