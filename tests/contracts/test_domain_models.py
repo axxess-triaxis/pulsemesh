@@ -39,6 +39,24 @@ class DomainModelSchemaTests(unittest.TestCase):
                 example = json.loads(example_path.read_text(encoding="utf-8"))
                 self.assertEqual(errors(schema, example), [])
 
+    def test_format_checker_enforces_date_time(self) -> None:
+        # jsonschema registers date-time only when rfc3339-validator is installed;
+        # without it every timestamp string passes silently.
+        self.assertIn("date-time", Draft202012Validator.FORMAT_CHECKER.checkers)
+
+    def test_malformed_timestamps_are_rejected(self) -> None:
+        cases = (
+            ("assignment.v1", "assignedAt"),
+            ("field-report.v1", "observedAt"),
+            ("field-report.v1", "receivedAt"),
+        )
+        for model, field in cases:
+            for value in ("yesterday", "2026-01-15 10:30", "2026-13-40T99:00:00Z"):
+                with self.subTest(model=model, field=field, value=value):
+                    document = load(f"{model}.example.json")
+                    document[field] = value
+                    self.assertTrue(errors(load(f"{model}.schema.json"), document))
+
     def test_models_declare_a_versioned_id_and_reject_unknown_fields(self) -> None:
         for schema_path in sorted(MODELS.glob("*.schema.json")):
             with self.subTest(schema=schema_path.name):

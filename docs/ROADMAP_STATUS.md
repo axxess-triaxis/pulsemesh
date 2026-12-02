@@ -244,7 +244,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 
 | Suite | Command | Local result |
 |---|---|---|
-| Contracts | `python -m unittest discover -s tests/contracts` | 21 tests, OK (4 event, 17 domain model) |
+| Contracts | `python -m unittest discover -s tests/contracts` | 23 tests, OK (4 event, 19 domain model) |
 | Contributor guide | `python -m unittest discover -s tests/docs` | 18 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
