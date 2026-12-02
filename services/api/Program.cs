@@ -86,6 +86,8 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<AssignmentService>();
 
 var app = builder.Build();
 await using (var scope = app.Services.CreateAsyncScope())
@@ -209,6 +211,82 @@ app.MapPost("/api/v1/incidents", async (
 
     return (IResult)Results.Created($"/api/v1/incidents/{incident.Id}", IncidentResponse.From(incident));
 }).WithName("SubmitIncident");
+
+var assignments = app.MapGroup("/api/v1/incidents/{incidentId:guid}/assignments");
+
+assignments.MapGet("", async (
+    Guid incidentId,
+    HttpRequest httpRequest,
+    AssignmentService service,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
+    var listed = await service.ListAsync(tenantId, incidentId, cancellationToken);
+    return listed is null
+        ? (IResult)Results.NotFound()
+        : Results.Ok(listed.Select(AssignmentResponse.From));
+}).WithName("ListAssignments");
+
+assignments.MapGet("/{assignmentId:guid}", async (
+    Guid incidentId,
+    Guid assignmentId,
+    HttpRequest httpRequest,
+    AssignmentService service,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
+    var assignment = await service.GetAsync(tenantId, incidentId, assignmentId, cancellationToken);
+    return assignment is null
+        ? (IResult)Results.NotFound()
+        : Results.Ok(AssignmentResponse.From(assignment));
+}).WithName("GetAssignment");
+
+assignments.MapPost("", async (
+    Guid incidentId,
+    CreateAssignmentRequest? request,
+    HttpRequest httpRequest,
+    AssignmentService service,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    if (request is null)
+    {
+        return (IResult)Results.BadRequest(new { error = "An assignment request body is required." });
+    }
+
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
+    var assignedBy = ActorContext.FromRequest(httpRequest, configuration, isDevelopment);
+    var result = await service.AssignAsync(tenantId, incidentId, request, assignedBy, cancellationToken);
+    return result.Outcome switch
+    {
+        AssignmentOutcome.Created => Results.Created(
+            $"/api/v1/incidents/{incidentId}/assignments/{result.Assignment!.Id}",
+            AssignmentResponse.From(result.Assignment)),
+        AssignmentOutcome.Invalid => Results.ValidationProblem(result.Errors!),
+        AssignmentOutcome.Conflict => Results.Conflict(new { error = result.Message }),
+        _ => Results.NotFound()
+    };
+}).WithName("AssignToIncident");
+
+assignments.MapPost("/{assignmentId:guid}/release", async (
+    Guid incidentId,
+    Guid assignmentId,
+    HttpRequest httpRequest,
+    AssignmentService service,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var tenantId = TenantContext.FromRequest(httpRequest, configuration, isDevelopment);
+    var result = await service.ReleaseAsync(tenantId, incidentId, assignmentId, cancellationToken);
+    return result.Outcome switch
+    {
+        AssignmentOutcome.Released => Results.Ok(AssignmentResponse.From(result.Assignment!)),
+        AssignmentOutcome.Conflict => Results.Conflict(new { error = result.Message }),
+        _ => Results.NotFound()
+    };
+}).WithName("ReleaseAssignment");
 
 app.Run();
 
