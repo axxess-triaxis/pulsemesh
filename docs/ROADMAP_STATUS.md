@@ -1,7 +1,8 @@
 # Roadmap status
 
-Status of each bullet in `ROADMAP.md`, checked against the code on `main` at
-`cecfe9b` plus the contributor guide added alongside this file. Each entry cites
+Status of each bullet in `ROADMAP.md`, first checked against `main` at `cecfe9b`
+and updated by each pull request that changes an item (last: the assignment
+and field-report contracts). Each entry cites
 the files and tests that back the claim. Update this file in the same pull
 request that changes an item's status.
 
@@ -18,7 +19,7 @@ Where a bullet covers several things with different statuses, it is split.
 
 | Phase | Built + tested | Built without tests | Stub | Missing |
 |---|---|---|---|---|
-| 1. Contracts and local foundation | 4 | 1 | 0 | 2 |
+| 1. Contracts and local foundation | 6 | 1 | 0 | 0 |
 | 2. Domain API | 2 | 2 | 0 | 2 |
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
@@ -27,7 +28,9 @@ Where a bullet covers several things with different statuses, it is split.
 
 Counts are per split item, so they add up to more than the number of bullets.
 
-Earliest unfinished items: Phase 1 assignment and field-report domain models.
+Phase 1 has no Missing items; its one gap is that `README.md` has no test.
+Earliest Missing items: Phase 2 assign, update, and close operations, and EF
+Core migrations with integration tests.
 
 ## Phase 1: Contracts and local foundation
 
@@ -39,10 +42,18 @@ Earliest unfinished items: Phase 1 assignment and field-report domain models.
   `IncidentContractTests.RequestValidationRejectsInvalidSeverityAndMissingDescription`,
   `test_incident_event.test_schema_rejects_unknown_severity`, Rust
   `tests::accepts_a_valid_submitted_event` and `tests::rejects_unknown_severity`.
-- Assignment: **Missing.** No model, schema, or table. A search for `assign` finds
-  only planning docs.
-- Field report: **Missing.** The control room labels its form "Field report", but
-  it submits an incident; there is no separate model or schema.
+- Assignment: **Built + tested** as a contract.
+  `contracts/models/assignment.v1.schema.json` and its example. The API does
+  not store or serve assignments yet; that is Phase 2. Tests in
+  `tests/contracts/test_domain_models.py`: `AssignmentModelTests` (7 tests,
+  covering role, assignee type, released/active timing, tenant length, and
+  UUID ids) and the shared `DomainModelSchemaTests`.
+- Field report: **Built + tested** as a contract.
+  `contracts/models/field-report.v1.schema.json` and its example. The control
+  room form still submits an incident, and no service stores field reports
+  yet. Tests: `FieldReportModelTests` (7 tests, covering an optional
+  `incidentId`, severity, length limits, coordinate ranges and pairing,
+  description-only location, and unknown fields) and `DomainModelSchemaTests`.
 
 **Create versioned JSON event examples:** **Built + tested.** There are four
 schema/example pairs in `contracts/events/`: `incident-submitted.v1`,
@@ -233,7 +244,7 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 
 | Suite | Command | Local result |
 |---|---|---|
-| Contracts | `python -m unittest discover -s tests/contracts` | 4 tests, OK |
+| Contracts | `python -m unittest discover -s tests/contracts` | 23 tests, OK (4 event, 19 domain model) |
 | Contributor guide | `python -m unittest discover -s tests/docs` | 18 tests, OK |
 | AI service | `python -m pytest services/ai/tests` | 1 passed |
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |

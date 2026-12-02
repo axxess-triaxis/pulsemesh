@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "reportId": "9d3e7b1c-2a4f-4c8e-b6d5-1f0a9e8c7b42",
+  "tenantId": "demo-tenant",
+  "incidentId": "35a15e23-0e91-496f-9f7a-f8f7cf4e6101",
+  "reportedBy": "demo-field-reporter-01",
+  "observedAt": "2026-01-15T10:28:00Z",
+  "receivedAt": "2026-01-15T10:29:30Z",
+  "summary": "Demo gateway slow to respond",
+  "details": "Synthetic example: the demo gateway took several seconds to load from the field site.",
+  "severityEstimate": "medium",
+  "location": {
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "description": "Synthetic demo site"
+  }
+}

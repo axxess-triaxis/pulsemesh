@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulsemesh.dev/contracts/models/field-report.v1.schema.json",
+  "title": "Field report",
+  "description": "An observation sent in from the field. It may arrive before any incident exists; incidentId links it once triage attaches it to one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "reportId",
+    "tenantId",
+    "reportedBy",
+    "observedAt",
+    "receivedAt",
+    "summary",
+    "details",
+    "severityEstimate"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "reportId": { "type": "string", "format": "uuid" },
+    "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "incidentId": { "type": "string", "format": "uuid" },
+    "reportedBy": {
+      "description": "Opaque subject of the reporter, never a name or email address.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "observedAt": { "type": "string", "format": "date-time" },
+    "receivedAt": { "type": "string", "format": "date-time" },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "details": { "type": "string", "minLength": 1, "maxLength": 10000 },
+    "severityEstimate": { "enum": ["low", "medium", "high", "critical"] },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 256 }
+      },
+      "dependentRequired": {
+        "latitude": ["longitude"],
+        "longitude": ["latitude"]
+      }
+    }
+  }
+}

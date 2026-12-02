@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulsemesh.dev/contracts/models/assignment.v1.schema.json",
+  "title": "Incident assignment",
+  "description": "A responder or team assigned to one incident in one tenant. An assignment is active until it is released; a released assignment records when.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "assignmentId",
+    "tenantId",
+    "incidentId",
+    "assignee",
+    "role",
+    "status",
+    "assignedAt",
+    "assignedBy"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "assignmentId": { "type": "string", "format": "uuid" },
+    "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "incidentId": { "type": "string", "format": "uuid" },
+    "assignee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "enum": ["user", "team"] },
+        "id": {
+          "description": "Opaque identity-provider subject or team identifier, never a name or email address.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "role": { "enum": ["incident_commander", "responder", "observer"] },
+    "status": { "enum": ["active", "released"] },
+    "assignedAt": { "type": "string", "format": "date-time" },
+    "assignedBy": {
+      "description": "Opaque subject of the operator who made the assignment.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "releasedAt": { "type": "string", "format": "date-time" }
+  },
+  "if": { "properties": { "status": { "const": "released" } }, "required": ["status"] },
+  "then": { "required": ["releasedAt"] },
+  "else": { "not": { "required": ["releasedAt"] } }
+}
