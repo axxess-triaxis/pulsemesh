@@ -18,6 +18,7 @@ issues. Never commit secrets; local Compose defaults are development-only.
 | `services/stream-processor/` | Rust | stable Rust; `rdkafka` builds librdkafka with CMake |
 | `services/ai/` | Python + FastAPI | Python 3.12 |
 | `contracts/events/` | JSON Schema | Python 3.12 + `jsonschema` |
+| `contracts/models/` | JSON Schema | Python 3.12 + `jsonschema` |
 | `infra/` | Compose, Helm, Terraform, OpenTelemetry | Docker Compose |
 
 `ROADMAP.md` lists the planned phases. `docs/ROADMAP_STATUS.md` records which

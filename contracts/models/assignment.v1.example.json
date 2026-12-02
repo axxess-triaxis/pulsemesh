@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "assignmentId": "0b6f5d2e-8c1a-4f0e-9b7d-3a2c1e4f5a60",
+  "tenantId": "demo-tenant",
+  "incidentId": "35a15e23-0e91-496f-9f7a-f8f7cf4e6101",
+  "assignee": { "type": "user", "id": "demo-responder-01" },
+  "role": "incident_commander",
+  "status": "active",
+  "assignedAt": "2026-01-15T10:35:00Z",
+  "assignedBy": "demo-operator-01"
+}
