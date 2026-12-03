@@ -1,8 +1,8 @@
 # Roadmap status
 
 Status of each bullet in `ROADMAP.md`, first checked against `main` at `cecfe9b`
-and updated by each pull request that changes an item (last: the assignment
-and field-report contracts). Each entry cites
+and updated by each pull request that changes an item (last: assignment
+persistence). Each entry cites
 the files and tests that back the claim. Update this file in the same pull
 request that changes an item's status.
 
@@ -20,7 +20,7 @@ Where a bullet covers several things with different statuses, it is split.
 | Phase | Built + tested | Built without tests | Stub | Missing |
 |---|---|---|---|---|
 | 1. Contracts and local foundation | 6 | 1 | 0 | 0 |
-| 2. Domain API | 2 | 2 | 0 | 2 |
+| 2. Domain API | 3 | 2 | 0 | 2 |
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
 | 5. Stream processing | 2 | 0 | 0 | 4 |
@@ -29,8 +29,8 @@ Where a bullet covers several things with different statuses, it is split.
 Counts are per split item, so they add up to more than the number of bullets.
 
 Phase 1 has no Missing items; its one gap is that `README.md` has no test.
-Earliest Missing items: Phase 2 assign, update, and close operations, and EF
-Core migrations with integration tests.
+Earliest Missing items: Phase 2 update and close operations, and EF Core
+migrations with integration tests.
 
 ## Phase 1: Contracts and local foundation
 
@@ -43,8 +43,8 @@ Core migrations with integration tests.
   `test_incident_event.test_schema_rejects_unknown_severity`, Rust
   `tests::accepts_a_valid_submitted_event` and `tests::rejects_unknown_severity`.
 - Assignment: **Built + tested** as a contract.
-  `contracts/models/assignment.v1.schema.json` and its example. The API does
-  not store or serve assignments yet; that is Phase 2. Tests in
+  `contracts/models/assignment.v1.schema.json` and its example. The API
+  stores and serves assignments in this shape (see Phase 2, Assign). Tests in
   `tests/contracts/test_domain_models.py`: `AssignmentModelTests` (7 tests,
   covering role, assignee type, released/active timing, tenant length, and
   UUID ids) and the shared `DomainModelSchemaTests`.
@@ -99,8 +99,9 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
 ## Phase 2: Domain API
 
 **Scaffold the .NET API:** **Built + tested.** `services/api/` (`Program.cs`,
-`PulseMesh.Api.csproj`, `Dockerfile`). 10 xUnit tests in
-`services/api.tests/IncidentContractTests.cs`.
+`PulseMesh.Api.csproj`, `Dockerfile`). 33 xUnit tests: 10 in
+`services/api.tests/IncidentContractTests.cs` and 23 in
+`services/api.tests/AssignmentTests.cs`.
 
 **Implement create, list, get, assign, update, and close incident operations**
 
@@ -108,10 +109,25 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
   and `GET /api/v1/incidents/{id}` are in `services/api/Program.cs`. Only
   request validation (`CreateIncidentRequest.Validate`) and tenant resolution
   are unit-tested. No test calls the endpoints.
-- Assign, update, close: **Missing.** No endpoints. `Status` is always `"open"`.
+- Assign: **Built + tested.** `services/api/Assignments.cs` (`Assignment`,
+  `AssignmentService`, `ActorContext`), the `Assignments` table in
+  `IncidentDbContext.cs`, and four endpoints under
+  `/api/v1/incidents/{incidentId}/assignments` in `Program.cs` (list, get,
+  assign, release). Tests in `services/api.tests/AssignmentTests.cs`:
+  `AssignmentServiceTests` (14, EF Core in-memory provider: persistence,
+  validation, tenant isolation, duplicate active assignee, release,
+  re-release, and two concurrent releases), `AssignmentContractTests` (3, API JSON against
+  `contracts/models/assignment.v1.schema.json`), `ActorContextTests` (4,
+  `assignedBy` from the `sub` claim outside Development), and
+  `AssignmentSchemaTests` (2, PostgreSQL DDL for the partial unique index and
+  the incident foreign key). No automated test calls the HTTP endpoints; they
+  were exercised by hand against PostgreSQL 17 (see the pull request).
+- Update, close: **Missing.** No endpoints. Incident `Status` is always `"open"`.
 
 **Add EF Core migrations and integration tests:** **Missing.** The schema is
-created with `Database.EnsureCreatedAsync()` (`Program.cs`). There is no
+created with `Database.EnsureCreatedAsync()` (`Program.cs`), which does not
+add new tables to an existing database: a local database created before the
+`Assignments` table needs `docker compose down -v` to pick it up. There is no
 `Migrations/` folder. `tests/integration/README.md` is the only integration
 test file.
 
@@ -136,8 +152,9 @@ file `apps/web/src/app/app.component.spec.ts` has 4 Karma specs.
   `keeps a submitted incident when a pending feed load completes afterward`.
 - Detail view: **Missing.** No router and no detail component.
 
-**Add assignment and status workflows:** **Missing.** Status is shown but
-cannot be changed, and the API has no assign/update operations.
+**Add assignment and status workflows:** **Missing.** The control room has no
+assignment or status UI, and status cannot be changed. The API has assign and
+release endpoints (Phase 2) but no update or close operations.
 
 **Add route guards and client-side observability**
 
@@ -240,7 +257,7 @@ opens a WebSocket.
 recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_invent_recommendations_without_evidence`.
 `docs/IMPLEMENTATION_PLAN.md` tracks it under Milestone 4.
 
-## Local test run (2026-12-01, Windows 11)
+## Local test run (2026-12-01, Windows 11; .NET 2026-12-02)
 
 | Suite | Command | Local result |
 |---|---|---|
@@ -250,6 +267,6 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
 | Go | `go test -v ./...` (in `services/live-gateway/`) | **Not run.** No Go toolchain installed. A `golang:1.23` container run was still compiling `go-redis` when it was stopped |
-| .NET | `dotnet test services/api.tests/PulseMesh.Api.Tests.csproj` | **Not run.** No .NET SDK installed. A `dotnet/sdk:10.0` container run built `PulseMesh.Api` but was stopped before the tests ran |
+| .NET | `dotnet test services/api.tests/PulseMesh.Api.Tests.csproj` | 32 passed, 0 failed at `b6b74d1`, in the `mcr.microsoft.com/dotnet/sdk:10.0` container (no local .NET SDK). The 33rd test, for concurrent releases, was checked in CI only: it failed before the fix (run 47072973619) |
 
-For Rust, Go, and .NET, the only evidence is CI: the `stream-processor`, `gateway`, and `api` jobs passed on `main` (run 46141512506) and on PR #3. The .NET restore warns that `OpenTelemetry.Api` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 have known moderate advisories (NU1902: GHSA-8785-wc3w-h8q6, GHSA-g94r-2vxg-569j, GHSA-4625-4j76-fww9). That is left for a follow-up.
+For Rust and Go, the only evidence is CI: the `stream-processor`, `gateway`, and `api` jobs passed on `main` (run 46141512506) and on PR #3. The .NET restore warns that `OpenTelemetry.Api` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 have known moderate advisories (NU1902: GHSA-8785-wc3w-h8q6, GHSA-g94r-2vxg-569j, GHSA-4625-4j76-fww9). That is left for a follow-up.

@@ -6,6 +6,7 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
 {
     public DbSet<Incident> Incidents => Set<Incident>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<Assignment> Assignments => Set<Assignment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -18,6 +19,33 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
             entity.Property(incident => incident.Severity).HasMaxLength(16).IsRequired();
             entity.Property(incident => incident.Status).HasMaxLength(24).IsRequired();
             entity.Property(incident => incident.TenantId).HasMaxLength(128).IsRequired();
+        });
+
+        modelBuilder.Entity<Assignment>(entity =>
+        {
+            entity.HasKey(assignment => assignment.Id);
+            entity.HasIndex(assignment => new { assignment.TenantId, assignment.IncidentId, assignment.AssignedAt });
+            // At most one active assignment per assignee per incident, even under concurrent requests.
+            entity.HasIndex(assignment => new
+                {
+                    assignment.TenantId,
+                    assignment.IncidentId,
+                    assignment.AssigneeType,
+                    assignment.AssigneeId
+                })
+                .IsUnique()
+                .HasFilter("\"Status\" = 'active'");
+            entity.HasOne<Incident>()
+                .WithMany()
+                .HasForeignKey(assignment => assignment.IncidentId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(assignment => assignment.TenantId).HasMaxLength(128).IsRequired();
+            entity.Property(assignment => assignment.AssigneeType).HasMaxLength(16).IsRequired();
+            entity.Property(assignment => assignment.AssigneeId).HasMaxLength(128).IsRequired();
+            entity.Property(assignment => assignment.Role).HasMaxLength(32).IsRequired();
+            // Concurrency token: a release updates the row only while it is still active.
+            entity.Property(assignment => assignment.Status).HasMaxLength(16).IsRequired().IsConcurrencyToken();
+            entity.Property(assignment => assignment.AssignedBy).HasMaxLength(128).IsRequired();
         });
 
         modelBuilder.Entity<OutboxMessage>(entity =>

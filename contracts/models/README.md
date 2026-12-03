@@ -25,5 +25,7 @@ Rules:
 `tests/contracts/test_domain_models.py` checks each schema, validates each
 example, and rejects the invalid cases listed above.
 
-These are contracts only. Persisting and serving assignments and field reports
-is Phase 2 work in `ROADMAP.md`.
+The API stores and serves assignments (`services/api/Assignments.cs`), and
+`services/api.tests/AssignmentTests.cs` checks its JSON against
+`assignment.v1.schema.json`. Field reports are a contract only; no service
+stores them yet.
