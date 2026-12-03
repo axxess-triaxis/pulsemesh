@@ -17,10 +17,11 @@ public sealed class AssignmentServiceTests : IDisposable
     private readonly FakeTimeProvider clock = new(Start);
     private readonly AssignmentService service;
     private readonly Guid incidentId = Guid.NewGuid();
+    private readonly DbContextOptions<IncidentDbContext> options;
 
     public AssignmentServiceTests()
     {
-        var options = new DbContextOptionsBuilder<IncidentDbContext>()
+        options = new DbContextOptionsBuilder<IncidentDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         database = new IncidentDbContext(options);
@@ -155,6 +156,29 @@ public sealed class AssignmentServiceTests : IDisposable
 
         Assert.Equal(AssignmentOutcome.Conflict, second.Outcome);
         Assert.Equal(Start, (await database.Assignments.SingleAsync()).ReleasedAt);
+    }
+
+    [Fact]
+    public async Task ConcurrentReleasesLetOnlyTheFirstSucceed()
+    {
+        var created = await service.AssignAsync("demo-tenant", incidentId, Request(), "demo-operator-01", default);
+        var id = created.Assignment!.Id;
+        using var firstContext = new IncidentDbContext(options);
+        using var secondContext = new IncidentDbContext(options);
+        var first = new AssignmentService(firstContext, clock);
+        var second = new AssignmentService(secondContext, clock);
+        // Both requests read the assignment while it is still active.
+        Assert.NotNull(await first.GetAsync("demo-tenant", incidentId, id, default));
+        Assert.NotNull(await second.GetAsync("demo-tenant", incidentId, id, default));
+
+        var firstResult = await first.ReleaseAsync("demo-tenant", incidentId, id, default);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var secondResult = await second.ReleaseAsync("demo-tenant", incidentId, id, default);
+
+        Assert.Equal(AssignmentOutcome.Released, firstResult.Outcome);
+        Assert.Equal(AssignmentOutcome.Conflict, secondResult.Outcome);
+        using var verify = new IncidentDbContext(options);
+        Assert.Equal(Start, (await verify.Assignments.SingleAsync()).ReleasedAt);
     }
 
     [Fact]
