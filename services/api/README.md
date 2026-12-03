@@ -26,7 +26,9 @@ Assignments follow `contracts/models/assignment.v1.schema.json` field for field.
 `assignedBy` is the caller's `sub` claim (`Authentication__SubjectClaim`
 overrides the claim name); in `Development` it is the untrusted `X-User-Id`
 header, or `local-dev`. A partial unique index keeps one active assignment per
-assignee per incident, even under concurrent requests.
+assignee per incident, and `Status` is a concurrency token, so of two
+concurrent releases only the first succeeds; the other gets 409. Both hold
+under concurrent requests.
 
 The schema is still created with `EnsureCreated`, which does not add tables to
 an existing database. If your local database predates the `Assignments` table,

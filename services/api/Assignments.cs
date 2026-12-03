@@ -190,7 +190,18 @@ public sealed class AssignmentService(IncidentDbContext database, TimeProvider c
 
         assignment.Status = "released";
         assignment.ReleasedAt = clock.GetUtcNow();
-        await database.SaveChangesAsync(cancellationToken);
+        try
+        {
+            // Status is a concurrency token, so the UPDATE matches only while the row is still active.
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A concurrent request released it first; keep its release time.
+            database.Entry(assignment).State = EntityState.Detached;
+            return new AssignmentResult(AssignmentOutcome.Conflict, Message: "The assignment is already released.");
+        }
+
         return new AssignmentResult(AssignmentOutcome.Released, assignment);
     }
 

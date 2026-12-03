@@ -43,8 +43,8 @@ migrations with integration tests.
   `test_incident_event.test_schema_rejects_unknown_severity`, Rust
   `tests::accepts_a_valid_submitted_event` and `tests::rejects_unknown_severity`.
 - Assignment: **Built + tested** as a contract.
-  `contracts/models/assignment.v1.schema.json` and its example. The API does
-  not store or serve assignments yet; that is Phase 2. Tests in
+  `contracts/models/assignment.v1.schema.json` and its example. The API
+  stores and serves assignments in this shape (see Phase 2, Assign). Tests in
   `tests/contracts/test_domain_models.py`: `AssignmentModelTests` (7 tests,
   covering role, assignee type, released/active timing, tenant length, and
   UUID ids) and the shared `DomainModelSchemaTests`.
@@ -99,8 +99,8 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
 ## Phase 2: Domain API
 
 **Scaffold the .NET API:** **Built + tested.** `services/api/` (`Program.cs`,
-`PulseMesh.Api.csproj`, `Dockerfile`). 32 xUnit tests: 10 in
-`services/api.tests/IncidentContractTests.cs` and 22 in
+`PulseMesh.Api.csproj`, `Dockerfile`). 33 xUnit tests: 10 in
+`services/api.tests/IncidentContractTests.cs` and 23 in
 `services/api.tests/AssignmentTests.cs`.
 
 **Implement create, list, get, assign, update, and close incident operations**
@@ -114,9 +114,9 @@ full-stack acceptance run is still open in `docs/IMPLEMENTATION_PLAN.md`
   `IncidentDbContext.cs`, and four endpoints under
   `/api/v1/incidents/{incidentId}/assignments` in `Program.cs` (list, get,
   assign, release). Tests in `services/api.tests/AssignmentTests.cs`:
-  `AssignmentServiceTests` (13, EF Core in-memory provider: persistence,
-  validation, tenant isolation, duplicate active assignee, release and
-  re-release), `AssignmentContractTests` (3, API JSON against
+  `AssignmentServiceTests` (14, EF Core in-memory provider: persistence,
+  validation, tenant isolation, duplicate active assignee, release,
+  re-release, and two concurrent releases), `AssignmentContractTests` (3, API JSON against
   `contracts/models/assignment.v1.schema.json`), `ActorContextTests` (4,
   `assignedBy` from the `sub` claim outside Development), and
   `AssignmentSchemaTests` (2, PostgreSQL DDL for the partial unique index and
@@ -152,8 +152,9 @@ file `apps/web/src/app/app.component.spec.ts` has 4 Karma specs.
   `keeps a submitted incident when a pending feed load completes afterward`.
 - Detail view: **Missing.** No router and no detail component.
 
-**Add assignment and status workflows:** **Missing.** Status is shown but
-cannot be changed, and the API has no assign/update operations.
+**Add assignment and status workflows:** **Missing.** The control room has no
+assignment or status UI, and status cannot be changed. The API has assign and
+release endpoints (Phase 2) but no update or close operations.
 
 **Add route guards and client-side observability**
 
@@ -266,6 +267,6 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Angular | `npm ci && npm run build && npm test` (in `apps/web/`) | build OK, 4 of 4 specs passed (ChromeHeadless) |
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
 | Go | `go test -v ./...` (in `services/live-gateway/`) | **Not run.** No Go toolchain installed. A `golang:1.23` container run was still compiling `go-redis` when it was stopped |
-| .NET | `dotnet test services/api.tests/PulseMesh.Api.Tests.csproj` | 32 passed, 0 failed, in the `mcr.microsoft.com/dotnet/sdk:10.0` container (no local .NET SDK) |
+| .NET | `dotnet test services/api.tests/PulseMesh.Api.Tests.csproj` | 32 passed, 0 failed at `b6b74d1`, in the `mcr.microsoft.com/dotnet/sdk:10.0` container (no local .NET SDK). The 33rd test, for concurrent releases, was checked in CI only: it failed before the fix (run 47072973619) |
 
 For Rust and Go, the only evidence is CI: the `stream-processor`, `gateway`, and `api` jobs passed on `main` (run 46141512506) and on PR #3. The .NET restore warns that `OpenTelemetry.Api` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 have known moderate advisories (NU1902: GHSA-8785-wc3w-h8q6, GHSA-g94r-2vxg-569j, GHSA-4625-4j76-fww9). That is left for a follow-up.

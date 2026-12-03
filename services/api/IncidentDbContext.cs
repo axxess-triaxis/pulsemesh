@@ -43,7 +43,8 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
             entity.Property(assignment => assignment.AssigneeType).HasMaxLength(16).IsRequired();
             entity.Property(assignment => assignment.AssigneeId).HasMaxLength(128).IsRequired();
             entity.Property(assignment => assignment.Role).HasMaxLength(32).IsRequired();
-            entity.Property(assignment => assignment.Status).HasMaxLength(16).IsRequired();
+            // Concurrency token: a release updates the row only while it is still active.
+            entity.Property(assignment => assignment.Status).HasMaxLength(16).IsRequired().IsConcurrencyToken();
             entity.Property(assignment => assignment.AssignedBy).HasMaxLength(128).IsRequired();
         });
 
