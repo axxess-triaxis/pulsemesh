@@ -179,7 +179,7 @@ helm upgrade pulsemesh infra/helm/pulsemesh --namespace pulsemesh --reset-then-r
 
 | Component | How it scales | Limit to know |
 |---|---|---|
-| API | CPU, 70% of the request | Every replica also publishes the outbox, without a lock, so more than one replica can publish an event twice, with the same `eventId` |
+| API | CPU, 70% of the request | Safe to add replicas: each one also publishes the outbox, and row locks keep two from taking the same event. A pod that dies between publish and save still causes a repeat, with the same `eventId` |
 | Live gateway | CPU, 70% of the request | Safe to add replicas: Redis passes each event to all of them |
 | Stream processor | By hand, `streamProcessor.replicaCount` | At most 3, the number of topic partitions |
 | Web, AI | Autoscaler available, off | None |

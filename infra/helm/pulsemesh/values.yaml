@@ -48,9 +48,10 @@ api:
     limits:
       cpu: 500m
       memory: 512Mi
-  # Every API replica also runs the outbox publisher, without a lock. With more
-  # than one replica the same event can be published more than once, with the
-  # same eventId.
+  # Every API replica also runs the outbox publisher. Replicas claim rows with
+  # PostgreSQL row locks, so they do not publish the same event at the same time.
+  # Delivery is still at-least-once: if a pod dies after it publishes and before
+  # it saves, the event is published again with the same eventId.
   autoscaling:
     enabled: false
     minReplicas: 2

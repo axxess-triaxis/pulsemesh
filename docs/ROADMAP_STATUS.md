@@ -1,8 +1,8 @@
 # Roadmap status
 
 Status of each bullet in `ROADMAP.md`, first checked against `main` at `cecfe9b`
-and updated by each pull request that changes an item (last: managed
-Kubernetes). Each entry cites
+and updated by each pull request that changes an item (last: outbox
+publishing from several API replicas). Each entry cites
 the files and tests that back the claim. Update this file in the same pull
 request that changes an item's status.
 
@@ -20,7 +20,7 @@ Where a bullet covers several things with different statuses, it is split.
 | Phase | Built + tested | Built without tests | Stub | Missing |
 |---|---|---|---|---|
 | 1. Contracts and local foundation | 6 | 1 | 0 | 0 |
-| 2. Domain API | 3 | 2 | 0 | 2 |
+| 2. Domain API | 4 | 2 | 0 | 2 |
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
 | 5. Stream processing | 2 | 0 | 0 | 4 |
@@ -136,8 +136,15 @@ test file.
 - Event envelope: **Built + tested.** `IncidentSubmittedEvent` is written to
   the outbox in the same transaction as the incident. Test:
   `IncidentContractTests.EventSerializationUsesVersionedCamelCaseEnvelope`.
-- Outbox publisher: **Built without tests.** `services/api/OutboxPublisher.cs`
-  produces to Kafka and retries on failure. No test covers the loop.
+- Outbox batches with several API replicas: **Built + tested.**
+  `OutboxPublisher.PublishBatchAsync` claims rows with
+  `FOR UPDATE SKIP LOCKED` and only the oldest unpublished event per key.
+  Delivery stays at-least-once. `OutboxPublisherTests` (5) use a real
+  PostgreSQL with a fake broker: two publishers at once, order within one
+  incident, a killed connection, a failed send and a shutdown.
+- Outbox publish loop: **Built without tests.** The loop in
+  `services/api/OutboxPublisher.cs` produces to Kafka and retries on failure.
+  No .NET test covers the loop or the Kafka producer.
 
 ## Phase 3: Control room
 
@@ -276,5 +283,6 @@ recommendation. Test: `services/ai/tests/test_triage.py::test_triage_does_not_in
 | Rust | `cargo test` (in `services/stream-processor/`) | **Not run.** Native build failed at link: no MSVC build tools, so `link.exe` resolved to Git Bash's `link`. A `rust:1` container run was still compiling dependencies when it was stopped |
 | Go | `go test -v ./...` (in `services/live-gateway/`) | **Not run.** No Go toolchain installed. A `golang:1.23` container run was still compiling `go-redis` when it was stopped |
 | .NET | `dotnet test services/api.tests/PulseMesh.Api.Tests.csproj` | 32 passed, 0 failed at `b6b74d1`, in the `mcr.microsoft.com/dotnet/sdk:10.0` container (no local .NET SDK). The 33rd test, for concurrent releases, was checked in CI only: it failed before the fix (run 47072973619) |
+| .NET, outbox change (2026-12-17) | `dotnet test services/api.tests/PulseMesh.Api.Tests.csproj` with `PULSEMESH_TEST_POSTGRES` set | 38 passed, 0 failed, 0 skipped, in WSL Ubuntu 26.04 with .NET SDK 10.0.115 and PostgreSQL 18.7. Before the fix, the 5 outbox tests failed and the other 33 passed. Not yet run in CI, which uses PostgreSQL 17 |
 
 For Rust and Go, the only evidence is CI: the `stream-processor`, `gateway`, and `api` jobs passed on `main` (run 46141512506) and on PR #3. The .NET restore warns that `OpenTelemetry.Api` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 have known moderate advisories (NU1902: GHSA-8785-wc3w-h8q6, GHSA-g94r-2vxg-569j, GHSA-4625-4j76-fww9). That is left for a follow-up.
