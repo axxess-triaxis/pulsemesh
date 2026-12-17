@@ -1,8 +1,8 @@
 # Roadmap status
 
 Status of each bullet in `ROADMAP.md`, first checked against `main` at `cecfe9b`
-and updated by each pull request that changes an item (last: assignment
-persistence). Each entry cites
+and updated by each pull request that changes an item (last: managed
+Kubernetes). Each entry cites
 the files and tests that back the claim. Update this file in the same pull
 request that changes an item's status.
 
@@ -24,7 +24,7 @@ Where a bullet covers several things with different statuses, it is split.
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
 | 5. Stream processing | 2 | 0 | 0 | 4 |
-| 6. Production practices | 2 | 3 | 2 | 5 |
+| 6. Production practices | 2 | 6 | 0 | 5 |
 
 Counts are per split item, so they add up to more than the number of bullets.
 
@@ -236,8 +236,10 @@ opens a WebSocket.
 
 **Add load tests and failure injection**
 
-- Load tests: **Stub.** `tests/load/incident-submission.js` is a k6 script
-  with thresholds. It is not run in CI and has no recorded baseline.
+- Load tests: **Built without tests.** `tests/load/incident-submission.js` is
+  a k6 script with thresholds. The `kind` job in
+  `.github/workflows/kubernetes.yml` is set up to run it in a cluster, but that
+  workflow has not run yet. There is no recorded baseline.
 - Failure injection: **Missing.**
 
 **Add CI, container builds, and deployment manifests**
@@ -246,10 +248,16 @@ opens a WebSocket.
   api, gateway, stream-processor, web, and compose. CodeQL is in
   `.github/workflows/codeql.yml` from PR #3, if merged.
 - Container builds: **Built without tests.** Each app and service has a
-  `Dockerfile`, but CI never builds the images.
-- Deployment manifests: **Stub.** The Helm chart covers only the API
-  (`infra/helm/pulsemesh/templates/api.yaml`). `infra/kubernetes/` holds only
-  a README, and `infra/terraform/modules/metadata/` only produces tags.
+  `Dockerfile`. The `kind` job builds all five images, but has not run yet.
+- Deployment manifests: **Built without tests.** The Helm chart covers the API,
+  control room, gateway, processor, AI service and telemetry collector, with
+  autoscaling, disruption budgets, network policies, service accounts, SLO
+  rules and a dashboard. `.github/workflows/kubernetes.yml` lints it, installs
+  it on kind, tests an upgrade and rolls back a broken one. Change this to
+  **Built + tested** after that workflow first passes.
+- Managed cluster: **Built without tests.**
+  `infra/terraform/environments/aks-dev` defines an AKS cluster, a registry and
+  a budget alert. It has never been applied. See `docs/KUBERNETES_RUNBOOK.md`.
 
 ## Outside the roadmap
 

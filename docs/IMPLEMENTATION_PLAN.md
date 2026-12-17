@@ -81,9 +81,9 @@ versioned event through a durable outbox to a Kafka-compatible broker.
   and uses same-origin API/WebSocket paths.
 - [ ] Add production-grade multi-stage images and non-root runtime users for all
   services.
-- [ ] Add Kubernetes manifests and Helm values with probes, resource requests,
+- [x] Add Kubernetes manifests and Helm values with probes, resource requests,
   network boundaries, secret references, and rollout strategy.
-- [ ] Add Terraform modules for environment foundations without embedding
+- [x] Add Terraform modules for environment foundations without embedding
   credentials or automatically provisioning paid resources.
 - [ ] Add CI for formatting, lint, unit, contract, integration, image, and
   infrastructure validation; keep heavyweight suites separately selectable.
