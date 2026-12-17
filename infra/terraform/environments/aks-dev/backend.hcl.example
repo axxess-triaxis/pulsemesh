@@ -1,0 +1,7 @@
+# Copy to backend.hcl (ignored by git). infra/terraform/README.md shows how to
+# create this storage account. Access is by Entra ID, not by storage key.
+resource_group_name  = "rg-pulsemesh-tfstate"
+storage_account_name = "changeme"
+container_name       = "tfstate"
+key                  = "aks-dev.tfstate"
+use_azuread_auth     = true
