@@ -1,0 +1,111 @@
+# promtool test rules infra/observability/tests/slo-rules.test.yaml
+rule_files:
+  - ../../helm/pulsemesh/files/slo-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: healthy traffic with client errors fires nothing
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201"}'
+        values: "0+600x120"
+      - series: 'http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201",le="0.5"}'
+        values: "0+599x120"
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="400"}'
+        values: "0+600x120"
+      - series: 'redpanda_kafka_max_offset{redpanda_namespace="kafka",redpanda_topic="pulsemesh.incidents.v1",redpanda_partition="0"}'
+        values: "0+600x120"
+      - series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_group="pulsemesh-stream-processor",redpanda_topic="pulsemesh.incidents.v1",redpanda_partition="0"}'
+        values: "0+600x120"
+    promql_expr_test:
+      - expr: pulsemesh:api_errors:ratio_rate1h
+        eval_time: 90m
+        exp_samples:
+          - labels: 'pulsemesh:api_errors:ratio_rate1h'
+            value: 0
+      - expr: pulsemesh:processor_backlog_ok:bool
+        eval_time: 90m
+        exp_samples:
+          - labels: 'pulsemesh:processor_backlog_ok:bool'
+            value: 1
+      - expr: count(ALERTS)
+        eval_time: 90m
+        exp_samples: []
+
+  - name: five percent server errors pages for availability only
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201"}'
+        values: "0+570x120"
+      - series: 'http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201",le="0.5"}'
+        values: "0+570x120"
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="500"}'
+        values: "0+30x120"
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",severity="page"})
+        eval_time: 90m
+        exp_samples:
+          - labels: '{alertname="PulseMeshApiAvailabilityFastBurn",severity="page"}'
+            value: 1
+
+  - name: errors that stopped no longer page
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201"}'
+        values: "0+570x120"
+      - series: 'http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201",le="0.5"}'
+        values: "0+570x120"
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="500"}'
+        values: "0+30x30 900x90"
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing",severity="page"})
+        eval_time: 80m
+        exp_samples: []
+
+  - name: slow requests page for latency
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201"}'
+        values: "0+600x120"
+      - series: 'http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route="/api/v1/incidents",http_response_status_code="201",le="0.5"}'
+        values: "0+60x120"
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing",severity="page"})
+        eval_time: 90m
+        exp_samples:
+          - labels: '{alertname="PulseMeshApiLatencyFastBurn",severity="page"}'
+            value: 1
+
+  - name: a stopped processor pages once the backlog lasts ten minutes
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pulsemesh-api",http_route="/health",http_response_status_code="200"}'
+        values: "0+6x60"
+      - series: 'redpanda_kafka_max_offset{redpanda_namespace="kafka",redpanda_topic="pulsemesh.incidents.v1",redpanda_partition="0"}'
+        values: "0+50x60"
+      - series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_group="pulsemesh-stream-processor",redpanda_topic="pulsemesh.incidents.v1",redpanda_partition="0"}'
+        values: "0x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing"})
+        eval_time: 5m
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="PulseMeshProcessorBacklog"}'
+            value: 1
+
+  - name: no API pods and no metrics
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{deployment="pulsemesh-api"}'
+        values: "0x60"
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="PulseMeshApiDown"}'
+            value: 1
+          - labels: '{alertname="PulseMeshApiMetricsMissing"}'
+            value: 1

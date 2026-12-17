@@ -12,6 +12,12 @@ enforced SLOs.
 | Live update delay | p95 below 2 seconds after broker publish | Rolling 7 days |
 | AI triage response | p95 below 5 seconds when retrieval/model is enabled | Rolling 7 days |
 
+In a Kubernetes cluster with monitoring enabled, Prometheus measures the first
+two with the rules in `infra/helm/pulsemesh/files/slo-rules.yaml`. Latency covers
+every successful `/api/v1` request, not only submit and list. A third rule
+measures the stream processor: fewer than 100 events waiting, 99% of the time.
+The last three objectives in the table have no metrics yet.
+
 Exclude planned maintenance only through a published policy. Track error-budget
 consumption, queue age, retry volume, dropped WebSocket clients, and AI cost
 alongside availability and latency. Synthetic load-test thresholds are not

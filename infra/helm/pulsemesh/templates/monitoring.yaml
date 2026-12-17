@@ -1,0 +1,45 @@
+{{- if .Values.monitoring.enabled }}
+{{- if not .Values.otelCollector.enabled }}
+{{- fail "monitoring.enabled needs otelCollector.enabled: the SLO metrics come from the collector" }}
+{{- end }}
+{{- $ctx := dict "root" $ "component" "otel-collector" }}
+{{- $prefix := include "pulsemesh.fullname" . | trunc 50 | trimSuffix "-" }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "pulsemesh.componentName" $ctx }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-collector
+spec:
+  selector:
+    matchLabels:
+      {{- include "pulsemesh.selectorLabels" $ctx | nindent 6 }}
+  endpoints:
+    - port: metrics
+      interval: 15s
+      # Keep the job and instance of the service that sent the metric, instead
+      # of the collector's own.
+      honorLabels: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $prefix }}-slos
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+spec:
+  {{- .Files.Get "files/slo-rules.yaml" | nindent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $prefix }}-slo-dashboard
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    # The Grafana sidecar loads every ConfigMap with this label.
+    grafana_dashboard: "1"
+data:
+  pulsemesh-slos.json: |-
+    {{- .Files.Get "files/slo-dashboard.json" | nindent 4 }}
+{{- end }}

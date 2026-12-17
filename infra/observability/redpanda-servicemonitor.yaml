@@ -1,0 +1,16 @@
+# Scrapes the development broker for the processing backlog objective. Apply it
+# after kube-prometheus-stack, which installs the ServiceMonitor type.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: redpanda
+  labels:
+    app.kubernetes.io/name: redpanda
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redpanda
+  endpoints:
+    - port: admin
+      path: /public_metrics
+      interval: 15s
