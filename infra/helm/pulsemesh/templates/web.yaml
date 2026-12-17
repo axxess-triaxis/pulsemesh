@@ -1,0 +1,135 @@
+{{- if .Values.web.enabled }}
+{{- $ctx := dict "root" $ "component" "web" "user" 101 }}
+{{- $name := include "pulsemesh.componentName" $ctx }}
+# Replaces the nginx.conf in the image, which uses Docker's DNS server and the
+# Compose service names. Keep the headers and paths in step with
+# apps/web/nginx.conf.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+data:
+  default.conf: |
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+
+    server {
+        listen 8080;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+        server_tokens off;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header X-Frame-Options DENY always;
+
+        location = /healthz {
+            access_log off;
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+
+        location /api/ {
+            proxy_pass http://{{ include "pulsemesh.apiName" . }}:{{ .Values.api.service.port }};
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+        {{- if .Values.liveGateway.enabled }}
+
+        location /ws {
+            proxy_pass http://{{ include "pulsemesh.componentName" (dict "root" $ "component" "live-gateway") }}:{{ .Values.liveGateway.service.port }};
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Host $host;
+            proxy_read_timeout 1h;
+        }
+        {{- end }}
+
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  {{- if not .Values.web.autoscaling.enabled }}
+  replicas: {{ .Values.web.replicaCount }}
+  {{- end }}
+  strategy:
+    {{- include "pulsemesh.rolloutStrategy" . | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "pulsemesh.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pulsemesh.podLabels" $ctx | nindent 8 }}
+      annotations:
+        # nginx reads its configuration only at start, so restart on a change.
+        checksum/config: {{ list .Values.api.service .Values.liveGateway.enabled .Values.liveGateway.service | toJson | sha256sum }}
+    spec:
+      {{- include "pulsemesh.podSpec" $ctx | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "pulsemesh.image" (dict "root" $ "image" .Values.web.image) | quote }}
+          imagePullPolicy: {{ .Values.web.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          lifecycle:
+            {{- include "pulsemesh.drainLifecycle" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext:
+            {{- include "pulsemesh.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  type: {{ .Values.web.service.type }}
+  selector:
+    {{- include "pulsemesh.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.web.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

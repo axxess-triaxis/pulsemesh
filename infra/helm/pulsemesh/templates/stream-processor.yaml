@@ -1,0 +1,46 @@
+{{- if .Values.streamProcessor.enabled }}
+{{- $ctx := dict "root" $ "component" "stream-processor" "user" 10001 }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pulsemesh.componentName" $ctx }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stream-processor
+spec:
+  replicas: {{ .Values.streamProcessor.replicaCount }}
+  strategy:
+    {{- include "pulsemesh.rolloutStrategy" . | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "pulsemesh.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pulsemesh.podLabels" $ctx | nindent 8 }}
+    spec:
+      {{- include "pulsemesh.podSpec" $ctx | nindent 6 }}
+      containers:
+        # No probes: the processor opens no port and has no health command. It
+        # exits on a fatal error and is restarted; a stuck consumer shows up in
+        # the processing backlog alert instead.
+        - name: stream-processor
+          image: {{ include "pulsemesh.image" (dict "root" $ "image" .Values.streamProcessor.image) | quote }}
+          imagePullPolicy: {{ .Values.streamProcessor.image.pullPolicy }}
+          env:
+            - name: KAFKA_BROKERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pulsemesh.kafkaSecretName" . }}
+                  key: kafka-bootstrap-servers
+            - name: INPUT_TOPIC
+              value: {{ .Values.kafka.topic | quote }}
+            - name: OUTPUT_TOPIC
+              value: {{ .Values.streamProcessor.outputTopic | quote }}
+            - name: CONSUMER_GROUP
+              value: {{ .Values.streamProcessor.consumerGroup | quote }}
+          resources:
+            {{- toYaml .Values.streamProcessor.resources | nindent 12 }}
+          securityContext:
+            {{- include "pulsemesh.containerSecurityContext" . | nindent 12 }}
+{{- end }}

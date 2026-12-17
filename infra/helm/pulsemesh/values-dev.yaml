@@ -1,0 +1,48 @@
+# Full development setup, used by the CI kind cluster and by the AKS dev
+# environment. Synthetic data only: API sign-in is off, so nothing here may be
+# exposed outside the cluster. Reach it with `kubectl port-forward`.
+
+api:
+  environment: Development
+  allowDevelopmentAuthBypass: true
+  resources:
+    requests:
+      cpu: 200m
+      memory: 192Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+
+web:
+  enabled: true
+
+liveGateway:
+  enabled: true
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 3
+
+streamProcessor:
+  enabled: true
+
+ai:
+  enabled: true
+
+otelCollector:
+  enabled: true
+
+networkPolicy:
+  enabled: true
+  # Test clients in the same namespace must carry this label.
+  extraIngressFrom:
+    - podSelector:
+        matchLabels:
+          pulsemesh.dev/client: "true"
+
+monitoring:
+  enabled: true
