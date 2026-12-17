@@ -6,6 +6,8 @@ namespace PulseMesh.Api;
 
 public sealed class OutboxPublisher : BackgroundService
 {
+    public const int BatchSize = 25;
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<OutboxPublisher> _logger;
     private readonly IProducer<string, string> _producer;
@@ -33,28 +35,11 @@ public sealed class OutboxPublisher : BackgroundService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var database = scope.ServiceProvider.GetRequiredService<IncidentDbContext>();
-                var pending = await database.OutboxMessages
-                    .Where(message => message.PublishedAt == null)
-                    .OrderBy(message => message.OccurredAt)
-                    .Take(25)
-                    .ToListAsync(stoppingToken);
-
-                if (pending.Count == 0)
+                var claimed = await PublishBatchAsync(database, SendAsync, stoppingToken);
+                if (claimed == 0)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
-                    continue;
                 }
-
-                foreach (var message in pending)
-                {
-                    await _producer.ProduceAsync(
-                        message.Topic,
-                        new Message<string, string> { Key = message.Key, Value = message.Payload },
-                        stoppingToken);
-                    message.PublishedAt = DateTimeOffset.UtcNow;
-                }
-
-                await database.SaveChangesAsync(stoppingToken);
             }
             catch (ProduceException<string, string> exception)
             {
@@ -77,6 +62,34 @@ public sealed class OutboxPublisher : BackgroundService
             }
         }
     }
+
+    /// <summary>Publishes one batch and returns how many messages it claimed.</summary>
+    public static async Task<int> PublishBatchAsync(
+        IncidentDbContext database,
+        Func<OutboxMessage, CancellationToken, Task> send,
+        CancellationToken cancellationToken)
+    {
+        var pending = await database.OutboxMessages
+            .Where(message => message.PublishedAt == null)
+            .OrderBy(message => message.OccurredAt)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+
+        foreach (var message in pending)
+        {
+            await send(message, cancellationToken);
+            message.PublishedAt = DateTimeOffset.UtcNow;
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
+        return pending.Count;
+    }
+
+    private Task SendAsync(OutboxMessage message, CancellationToken cancellationToken) =>
+        _producer.ProduceAsync(
+            message.Topic,
+            new Message<string, string> { Key = message.Key, Value = message.Payload },
+            cancellationToken);
 
     private static async Task DelayBeforeRetryAsync(CancellationToken stoppingToken)
     {
