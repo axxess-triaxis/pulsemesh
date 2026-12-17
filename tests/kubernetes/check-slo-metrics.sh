@@ -25,11 +25,11 @@ for name in \
   result=""
   for _ in $(seq 1 36); do
     result="$(value "$name")"
-    if [ -n "$result" ] && [ "$result" != NaN ]; then break; fi
+    if [[ -n "$result" && "$result" != NaN ]]; then break; fi
     result=""
     sleep 5
   done
-  if [ -z "$result" ]; then
+  if [[ -z "$result" ]]; then
     echo "FAIL no value for $name after three minutes" >&2
     exit 1
   fi
@@ -40,7 +40,7 @@ loaded="$(curl --silent "http://127.0.0.1:$port/api/v1/rules" |
   jq '[.data.groups[] | select(.name | startswith("pulsemesh-")) | .rules[] | select(.health == "ok")] | length')"
 wanted="$(grep --count --extended-regexp '^ +- (record|alert):' \
   "$(cd "$(dirname "$0")" && pwd)/../../infra/helm/pulsemesh/files/slo-rules.yaml")"
-if [ "$loaded" != "$wanted" ]; then
+if [[ "$loaded" != "$wanted" ]]; then
   echo "FAIL $loaded of $wanted SLO rules are healthy in Prometheus" >&2
   exit 1
 fi

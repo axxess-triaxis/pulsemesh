@@ -199,8 +199,13 @@ jobs:
         run: |
           kubectl get pods --all-namespaces --output wide
           kubectl get events --all-namespaces --sort-by .lastTimestamp | tail -n 60
-          for component in api web live-gateway stream-processor ai otel-collector; do
-            echo "--- $component"
-            kubectl --namespace "$NAMESPACE" logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 40 || true
+          for pod in $(kubectl --namespace "$NAMESPACE" get pods --output name); do
+            echo "--- $pod"
+            kubectl --namespace "$NAMESPACE" logs "$pod" --all-containers --tail 40 || true
+            # Only a container that restarted has a previous log.
+            if previous="$(kubectl --namespace "$NAMESPACE" logs "$pod" --all-containers --previous --tail 40 2>/dev/null)"; then
+              echo "--- $pod, previous container"
+              echo "$previous"
+            fi
           done
           helm history pulsemesh --namespace "$NAMESPACE" || true

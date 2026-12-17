@@ -69,9 +69,11 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+              ephemeral-storage: 64Mi
             limits:
               cpu: "1"
               memory: 512Mi
+              ephemeral-storage: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -140,9 +142,11 @@ spec:
             requests:
               cpu: 25m
               memory: 32Mi
+              ephemeral-storage: 16Mi
             limits:
               cpu: 200m
               memory: 128Mi
+              ephemeral-storage: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -224,9 +228,11 @@ spec:
             requests:
               cpu: 200m
               memory: 1280Mi
+              ephemeral-storage: 64Mi
             limits:
               cpu: "1"
               memory: 1536Mi
+              ephemeral-storage: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -273,17 +279,28 @@ spec:
           command: ["/bin/bash", "-euc"]
           args:
             - |
-              rpk topic create --if-not-exists --partitions 3 -X brokers=redpanda:9092 \
-                pulsemesh.incidents.v1 pulsemesh.incidents.validated.v1 \
+              # This rpk has no "create if missing" option.
+              for topic in pulsemesh.incidents.v1 pulsemesh.incidents.validated.v1 \
                 pulsemesh.incidents.invalid.v1 pulsemesh.incidents.invalid.v2 \
-                pulsemesh.incidents.invalid.v1.quarantine
+                pulsemesh.incidents.invalid.v1.quarantine; do
+                if result="$(rpk topic create "$topic" --partitions 3 -X brokers=redpanda:9092 2>&1)"; then
+                  echo "created $topic"
+                elif [[ "$result" == *TOPIC_ALREADY_EXISTS* ]]; then
+                  echo "$topic already exists"
+                else
+                  echo "$result" >&2
+                  exit 1
+                fi
+              done
           resources:
             requests:
               cpu: 25m
               memory: 64Mi
+              ephemeral-storage: 16Mi
             limits:
               cpu: 500m
               memory: 256Mi
+              ephemeral-storage: 64Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

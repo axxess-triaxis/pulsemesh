@@ -23,7 +23,7 @@ status() { curl_in smoke-client --output /dev/null --write-out '%{http_code}' "$
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1" >&2; exit 1; }
 expect() { # description, wanted, actual
-  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: wanted $2, got $3"; fi
+  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: wanted $2, got $3"; fi
 }
 
 kc apply -f "$directory/client-pods.yaml" >/dev/null
@@ -64,10 +64,12 @@ expect "AI triage makes no recommendation" insufficient_evidence "$triage"
 outsider="$(curl_in smoke-outsider --max-time 5 --output /dev/null --write-out '%{http_code}' "$api/health" || true)"
 expect "network policy refuses other pods" 000 "$outsider"
 
-if [ "${SKIP_PIPELINE:-0}" != 1 ]; then
+if [[ "${SKIP_PIPELINE:-0}" != 1 ]]; then
   for _ in $(seq 1 30); do
-    if kc exec redpanda-0 -- rpk topic consume pulsemesh.incidents.validated.v1 \
-      --offset :end --format '%v\n' -X brokers=redpanda:9092 2>/dev/null | grep --quiet "$id"; then
+    # Read everything first: a pipe that grep closes early counts as a failure.
+    events="$(kc exec redpanda-0 -- rpk topic consume pulsemesh.incidents.validated.v1 \
+      --offset :end --format '%v\n' -X brokers=redpanda:9092 2>/dev/null || true)"
+    if [[ "$events" == *"$id"* ]]; then
       pass "event went through the outbox, the broker and the stream processor"
       exit 0
     fi
