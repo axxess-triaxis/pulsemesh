@@ -8,6 +8,8 @@
 - `e2e/`: browser-driven operator workflows using Playwright.
 - `load/`: repeatable k6 scenarios; record environment, event shape, duration,
   concurrency, and pass/fail SLOs with every result.
+- `kubernetes/`: smoke, load and SLO metric checks for a Helm release. Run by
+  `.github/workflows/kubernetes.yml` on kind; see `docs/KUBERNETES_RUNBOOK.md`.
 
 The initial executable contract test is:
 

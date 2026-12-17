@@ -19,7 +19,7 @@ issues. Never commit secrets; local Compose defaults are development-only.
 | `services/ai/` | Python + FastAPI | Python 3.12 |
 | `contracts/events/` | JSON Schema | Python 3.12 + `jsonschema` |
 | `contracts/models/` | JSON Schema | Python 3.12 + `jsonschema` |
-| `infra/` | Compose, Helm, Terraform, OpenTelemetry | Docker Compose |
+| `infra/` | Compose, Helm, Terraform, OpenTelemetry, Prometheus | Docker Compose, Helm 4, Terraform, promtool, kind |
 
 `ROADMAP.md` lists the planned phases. `docs/ROADMAP_STATUS.md` records which
 roadmap items are built and tested, with the files and tests behind each claim;
@@ -81,6 +81,24 @@ Compose files (from the repository root):
 docker compose config --quiet
 docker compose -f docker-compose.yml -f docker-compose.apache.yml --profile apache config --quiet
 ```
+
+## Checking Kubernetes and Terraform changes
+
+`.github/workflows/kubernetes.yml` runs on changes to `infra/`, the services,
+the control room and the Kubernetes tests. Its quick checks need Helm 4,
+Terraform and promtool:
+
+```sh
+helm lint infra/helm/pulsemesh --strict --values infra/helm/pulsemesh/values-dev.yaml
+promtool test rules infra/observability/tests/slo-rules.test.yaml
+terraform fmt -check -recursive infra/terraform
+terraform -chdir=infra/terraform/environments/aks-dev init -backend=false
+terraform -chdir=infra/terraform/environments/aks-dev validate
+```
+
+The workflow's second job installs the chart on a kind cluster. Never run
+`terraform apply` from a pull request; it costs money. See
+`docs/KUBERNETES_RUNBOOK.md`.
 
 ## Making a change
 
