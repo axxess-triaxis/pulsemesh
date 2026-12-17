@@ -46,14 +46,9 @@ public sealed class OutboxPublisher : BackgroundService
                 _logger.LogWarning(exception, "Outbox publish failed; messages will be retried.");
                 await DelayBeforeRetryAsync(stoppingToken);
             }
-            catch (DbUpdateException exception)
+            catch (Exception exception) when (IsDatabaseFailure(exception))
             {
-                _logger.LogWarning(exception, "Outbox database update failed; messages will be retried.");
-                await DelayBeforeRetryAsync(stoppingToken);
-            }
-            catch (DbException exception)
-            {
-                _logger.LogWarning(exception, "Outbox database read failed; messages will be retried.");
+                _logger.LogWarning(exception, "Outbox database access failed; messages will be retried.");
                 await DelayBeforeRetryAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -63,27 +58,63 @@ public sealed class OutboxPublisher : BackgroundService
         }
     }
 
-    /// <summary>Publishes one batch and returns how many messages it claimed.</summary>
+    /// <summary>
+    /// Publishes one batch and returns how many messages it claimed. Safe to run in several replicas:
+    /// row locks, held until the batch is saved, keep other publishers away from the claimed messages.
+    /// If the process dies first, PostgreSQL drops the locks and the messages are published again.
+    /// </summary>
     public static async Task<int> PublishBatchAsync(
         IncidentDbContext database,
         Func<OutboxMessage, CancellationToken, Task> send,
         CancellationToken cancellationToken)
     {
-        var pending = await database.OutboxMessages
-            .Where(message => message.PublishedAt == null)
-            .OrderBy(message => message.OccurredAt)
-            .Take(BatchSize)
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+
+        // Only the oldest unpublished message of each key can be claimed. With SKIP LOCKED alone, a
+        // second publisher could skip a locked message and send a later one of the same key first.
+        var claimed = await database.OutboxMessages
+            .FromSql($"""
+                SELECT message.*
+                FROM "OutboxMessages" AS message
+                WHERE message."PublishedAt" IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM "OutboxMessages" AS earlier
+                      WHERE earlier."PublishedAt" IS NULL
+                        AND earlier."Topic" = message."Topic"
+                        AND earlier."Key" = message."Key"
+                        AND (earlier."OccurredAt", earlier."Id") < (message."OccurredAt", message."Id"))
+                ORDER BY message."OccurredAt", message."Id"
+                LIMIT {BatchSize}
+                FOR UPDATE OF message SKIP LOCKED
+                """)
             .ToListAsync(cancellationToken);
 
-        foreach (var message in pending)
+        try
         {
-            await send(message, cancellationToken);
-            message.PublishedAt = DateTimeOffset.UtcNow;
+            foreach (var message in claimed)
+            {
+                await send(message, cancellationToken);
+                message.PublishedAt = DateTimeOffset.UtcNow;
+            }
+        }
+        finally
+        {
+            // Also after a failed send or a shutdown: save what was sent, so it is not sent again.
+            await database.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
         }
 
-        await database.SaveChangesAsync(cancellationToken);
-        return pending.Count;
+        return claimed.Count;
     }
+
+    /// <summary>
+    /// True for failures the publish loop retries. EF Core wraps a transient PostgreSQL error, such as
+    /// a lost connection, in an InvalidOperationException; uncaught, it would stop the whole API.
+    /// </summary>
+    public static bool IsDatabaseFailure(Exception exception) =>
+        exception is DbException or DbUpdateException
+        || (exception is InvalidOperationException && exception.InnerException is DbException or DbUpdateException);
 
     private Task SendAsync(OutboxMessage message, CancellationToken cancellationToken) =>
         _producer.ProduceAsync(

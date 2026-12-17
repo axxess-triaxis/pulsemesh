@@ -49,6 +49,14 @@ python -m pytest services/ai/tests
 dotnet test services/api.tests/PulseMesh.Api.Tests.csproj
 ```
 
+The outbox publisher tests need a real PostgreSQL server, because they test row
+locks. CI starts a `postgres:17-alpine` service container for them. Locally, set
+`PULSEMESH_TEST_POSTGRES` to a connection string for a development server, such
+as the Compose `postgres` service; the user must be allowed to create
+databases. Each test creates its own database and deletes it. Without the
+variable these tests are skipped, so check the skipped count before you say they
+passed. In CI (`CI` is set) a missing variable makes them fail.
+
 Go live gateway (from `services/live-gateway/`):
 
 ```sh
