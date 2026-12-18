@@ -3,7 +3,8 @@
 The .NET 10 minimal API persists incident submissions and their outbox messages
 in PostgreSQL, then publishes pending records to the configured Kafka-compatible
 broker. The outbox publisher is at-least-once; consumers should deduplicate by
-event ID.
+event ID. Several API replicas can publish at the same time: each claims rows
+with PostgreSQL row locks, and one incident's events are sent in order.
 
 - `POST /api/v1/incidents`: submit an incident
 - `GET /api/v1/incidents`: list the most recent 100 incidents for the selected

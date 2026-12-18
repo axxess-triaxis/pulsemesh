@@ -46,6 +46,12 @@ at-least-once: a process crash after broker acknowledgement but before the
 published marker is stored can result in a duplicate. Consumers must deduplicate
 by `eventId`. No cross-database/broker transaction is claimed.
 
+Every API replica runs the publisher. Each one claims a batch with
+`FOR UPDATE SKIP LOCKED` and holds the row locks until the batch is saved, so
+replicas share the backlog. Only the oldest unpublished event of an incident can
+be claimed, so a replica cannot overtake an earlier event that another one is
+still sending. The order is that of `OccurredAt` among the committed rows.
+
 ## Event and REST contracts
 
 The first Kafka value is a JSON envelope following
