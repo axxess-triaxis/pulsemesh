@@ -1,5 +1,38 @@
+# Defaults keep an existing API-only release API-only. Everything that adds a
+# workload, or could cut traffic, is off until a values file turns it on.
+# values-dev.yaml is the full development setup used by CI and by AKS.
+
+# Applied to every PulseMesh image when set, for example registry
+# "example.azurecr.io" and a commit SHA as the tag.
+image:
+  registry: ""
+  tag: ""
+imagePullSecrets: []
+
+serviceAccount:
+  # One account per component, with no API token mounted. No service calls the
+  # Kubernetes API.
+  create: true
+  annotations: {}
+
+rbac:
+  # Users, groups or service accounts that may view this release, read its logs
+  # and scale it. The Role is created only when this list is set.
+  operatorSubjects: []
+
+kafka:
+  # Secret with the key kafka-bootstrap-servers. Defaults to api.existingSecret.
+  existingSecret: ""
+  topic: pulsemesh.incidents.v1
+
 api:
   replicaCount: 1
+  # Production needs the authentication settings below. Development turns
+  # sign-in off and trusts the X-Tenant-Id header, so it also needs
+  # allowDevelopmentAuthBypass. Use it only for synthetic data that is not
+  # reachable from outside the cluster.
+  environment: Production
+  allowDevelopmentAuthBypass: false
   image:
     repository: pulsemesh/api
     tag: local
@@ -15,8 +48,171 @@ api:
     limits:
       cpu: 500m
       memory: 512Mi
+  # Every API replica also runs the outbox publisher, without a lock. With more
+  # than one replica the same event can be published more than once, with the
+  # same eventId.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+
 authentication:
   authority: ""
   audience: ""
   tenantClaim: tenant_id
   tokenUse: ""
+
+web:
+  enabled: false
+  replicaCount: 1
+  image:
+    repository: pulsemesh/web
+    tag: local
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+
+liveGateway:
+  enabled: false
+  replicaCount: 1
+  image:
+    repository: pulsemesh/live-gateway
+    tag: local
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8082
+  # The gateway has no option for a Redis password or TLS.
+  redisAddr: redis:6379
+  # Comma-separated browser origins allowed to open a WebSocket.
+  allowedOrigins: http://localhost:4200
+  consumerGroup: pulsemesh-live-gateway
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 300m
+      memory: 128Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+
+streamProcessor:
+  enabled: false
+  # More replicas than topic partitions would sit idle. Scale it by hand, on
+  # consumer lag rather than CPU.
+  replicaCount: 1
+  image:
+    repository: pulsemesh/stream-processor
+    tag: local
+    pullPolicy: IfNotPresent
+  consumerGroup: pulsemesh-stream-processor
+  outputTopic: pulsemesh.incidents.validated.v1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+ai:
+  enabled: false
+  replicaCount: 1
+  image:
+    repository: pulsemesh/ai
+    tag: local
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+
+# Receives OTLP from the API and exposes the metrics to Prometheus. Traces and
+# logs are only counted in its own log; there is no trace or log store.
+otelCollector:
+  enabled: false
+  image: otel/opentelemetry-collector-contrib:0.120.0
+  # How often the API sends metrics, in milliseconds. The SDK default is 60000;
+  # 15000 matches the scrape interval, so a short burst of traffic is not folded
+  # into a counter's first sample, which rate() cannot see.
+  metricExportIntervalMs: 15000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+podDisruptionBudget:
+  # At most one pod of a component is evicted at a time. This never blocks a
+  # node drain, even with one replica.
+  enabled: true
+
+networkPolicy:
+  # Denies all traffic to and from the release, then allows the paths below.
+  # Needs a network plugin that enforces NetworkPolicy.
+  enabled: false
+  # Extra peers allowed to call web, api, live-gateway and ai, for example an
+  # ingress controller.
+  extraIngressFrom: []
+  # Peers allowed to scrape the OpenTelemetry collector.
+  metricsFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+  # Where the data services are. The defaults match
+  # infra/kubernetes/dev-dependencies.yaml.
+  dependencies:
+    postgres:
+      port: 5432
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+    kafka:
+      port: 9092
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redpanda
+    redis:
+      port: 6379
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+
+monitoring:
+  # Creates a ServiceMonitor, a PrometheusRule and a Grafana dashboard
+  # ConfigMap. The first two need the Prometheus Operator CRDs.
+  enabled: false

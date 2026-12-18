@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (ignored by git) and fill in your own values.
+subscription_id                 = "00000000-0000-0000-0000-000000000000"
+registry_name                   = "pulsemeshdevchangeme"
+api_server_authorized_ip_ranges = ["203.0.113.10/32"]
+
+# In the billing currency of the subscription, which may not be US dollars.
+monthly_budget_amount = 50
+budget_contact_emails = ["alerts@example.com"]

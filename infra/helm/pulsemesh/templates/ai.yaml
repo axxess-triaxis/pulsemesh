@@ -1,0 +1,70 @@
+{{- if .Values.ai.enabled }}
+{{- $ctx := dict "root" $ "component" "ai" "user" 10001 }}
+{{- $name := include "pulsemesh.componentName" $ctx }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ai
+spec:
+  {{- if not .Values.ai.autoscaling.enabled }}
+  replicas: {{ .Values.ai.replicaCount }}
+  {{- end }}
+  strategy:
+    {{- include "pulsemesh.rolloutStrategy" . | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "pulsemesh.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pulsemesh.podLabels" $ctx | nindent 8 }}
+    spec:
+      {{- include "pulsemesh.podSpec" $ctx | nindent 6 }}
+      containers:
+        - name: ai
+          image: {{ include "pulsemesh.image" (dict "root" $ "image" .Values.ai.image) | quote }}
+          imagePullPolicy: {{ .Values.ai.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          lifecycle:
+            {{- include "pulsemesh.drainLifecycle" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.ai.resources | nindent 12 }}
+          securityContext:
+            {{- include "pulsemesh.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ai
+spec:
+  type: {{ .Values.ai.service.type }}
+  selector:
+    {{- include "pulsemesh.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.ai.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

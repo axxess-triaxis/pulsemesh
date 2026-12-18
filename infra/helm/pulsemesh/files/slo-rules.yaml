@@ -1,0 +1,175 @@
+# Prometheus rules for the objectives in docs/SLOS.md. This is a plain rule file:
+# the chart copies it into a PrometheusRule, and promtool tests it directly with
+# infra/observability/tests/slo-rules.test.yaml.
+#
+# The metrics come from the API through the OpenTelemetry collector, so they
+# describe requests that reached the API. They cannot see a request that failed
+# before it, for example in a proxy.
+#
+# The alerts use burn rates: how many times faster than allowed the error budget
+# is being spent. A long window shows that it matters, and a short window shows
+# that it is still happening. At 14.4 times, a 30-day budget lasts about 2 days.
+groups:
+  # Objective: 99.9% of requests succeed. Client errors (4xx) count neither as
+  # good nor as bad.
+  - name: pulsemesh-api-availability
+    interval: 30s
+    rules:
+      - record: pulsemesh:api_errors:ratio_rate5m
+        expr: |
+          (sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"5.."}[5m])) or vector(0))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code!~"4.."}[5m]))
+      - record: pulsemesh:api_errors:ratio_rate30m
+        expr: |
+          (sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"5.."}[30m])) or vector(0))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code!~"4.."}[30m]))
+      - record: pulsemesh:api_errors:ratio_rate1h
+        expr: |
+          (sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"5.."}[1h])) or vector(0))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code!~"4.."}[1h]))
+      - record: pulsemesh:api_errors:ratio_rate6h
+        expr: |
+          (sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"5.."}[6h])) or vector(0))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code!~"4.."}[6h]))
+      - record: pulsemesh:api_errors:ratio_rate3d
+        expr: |
+          (sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"5.."}[3d])) or vector(0))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code!~"4.."}[3d]))
+      - alert: PulseMeshApiAvailabilityFastBurn
+        expr: |
+          (pulsemesh:api_errors:ratio_rate1h > (14.4 * 0.001) and pulsemesh:api_errors:ratio_rate5m > (14.4 * 0.001))
+          or
+          (pulsemesh:api_errors:ratio_rate6h > (6 * 0.001) and pulsemesh:api_errors:ratio_rate30m > (6 * 0.001))
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "API availability: the error budget will run out within days"
+          description: "{{ $value | humanizePercentage }} of requests miss the objective."
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts
+      - alert: PulseMeshApiAvailabilitySlowBurn
+        expr: |
+          pulsemesh:api_errors:ratio_rate3d > 0.001 and pulsemesh:api_errors:ratio_rate6h > 0.001
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "API availability: the error budget is being spent too fast"
+          description: "{{ $value | humanizePercentage }} of requests miss the objective over 3 days."
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts
+
+  # Objective: 95% of successful requests finish within 500 ms, which is the
+  # same as a p95 below 500 ms. 0.5 is a bucket boundary, so this is exact.
+  - name: pulsemesh-api-latency
+    interval: 30s
+    rules:
+      - record: pulsemesh:api_slow:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2..",le="0.5"}[5m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2.."}[5m]))
+          )
+      - record: pulsemesh:api_slow:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2..",le="0.5"}[30m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2.."}[30m]))
+          )
+      - record: pulsemesh:api_slow:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2..",le="0.5"}[1h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2.."}[1h]))
+          )
+      - record: pulsemesh:api_slow:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2..",le="0.5"}[6h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2.."}[6h]))
+          )
+      - record: pulsemesh:api_slow:ratio_rate3d
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2..",le="0.5"}[3d]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*",http_response_status_code=~"2.."}[3d]))
+          )
+      - alert: PulseMeshApiLatencyFastBurn
+        expr: |
+          (pulsemesh:api_slow:ratio_rate1h > (14.4 * 0.05) and pulsemesh:api_slow:ratio_rate5m > (14.4 * 0.05))
+          or
+          (pulsemesh:api_slow:ratio_rate6h > (6 * 0.05) and pulsemesh:api_slow:ratio_rate30m > (6 * 0.05))
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "API latency: the error budget will run out within days"
+          description: "{{ $value | humanizePercentage }} of requests miss the objective."
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts
+      - alert: PulseMeshApiLatencySlowBurn
+        expr: |
+          pulsemesh:api_slow:ratio_rate3d > 0.05 and pulsemesh:api_slow:ratio_rate6h > 0.05
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "API latency: the error budget is being spent too fast"
+          description: "{{ $value | humanizePercentage }} of requests miss the objective over 3 days."
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts
+
+  # Objective: for 99% of the time, the stream processor is fewer than 100
+  # events behind the broker. The broker measures this, so it also catches a
+  # processor that is stuck or gone. It does not see events that are still in
+  # the API outbox, for which there is no metric yet.
+  - name: pulsemesh-event-processing
+    interval: 30s
+    rules:
+      - record: pulsemesh:processor_backlog:events
+        expr: |
+          sum(
+            max by (redpanda_topic, redpanda_partition) (redpanda_kafka_max_offset{redpanda_namespace="kafka"})
+            - on (redpanda_topic, redpanda_partition)
+            max by (redpanda_topic, redpanda_partition) (redpanda_kafka_consumer_group_committed_offset{redpanda_group="pulsemesh-stream-processor"})
+          )
+      - record: pulsemesh:processor_backlog_ok:bool
+        expr: pulsemesh:processor_backlog:events < bool 100
+      - alert: PulseMeshProcessorBacklog
+        expr: pulsemesh:processor_backlog:events >= 100
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "The stream processor has been behind for 10 minutes"
+          description: "{{ $value | humanize }} events are waiting."
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts
+
+  # The ratios above have no value when nothing is measured, so a full outage
+  # needs its own alerts.
+  - name: pulsemesh-api-up
+    rules:
+      - alert: PulseMeshApiDown
+        expr: kube_deployment_status_replicas_available{deployment=~".*pulsemesh.*-api"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "No API pod is ready"
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts
+      # The probes call the API all the time, so it always reports something.
+      - alert: PulseMeshApiMetricsMissing
+        expr: absent(http_server_request_duration_seconds_count{job="pulsemesh-api"})
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "No API metrics for 10 minutes, so the API alerts cannot fire"
+          runbook: docs/KUBERNETES_RUNBOOK.md#alerts

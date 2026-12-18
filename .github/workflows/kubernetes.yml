@@ -1,0 +1,216 @@
+name: Kubernetes
+
+# Runs on a throwaway kind cluster inside the runner. It has no cloud
+# credentials and cannot create cloud resources.
+on:
+  pull_request:
+    paths: &paths
+      - ".github/workflows/kubernetes.yml"
+      - "apps/web/**"
+      - "docker-compose.yml"
+      - "infra/**"
+      - "services/**"
+      - "tests/kubernetes/**"
+      - "tests/load/**"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kubernetes-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v4.3.3
+  KIND_VERSION: v0.33.0
+  METRICS_SERVER_VERSION: v0.9.1
+  PROMETHEUS_IMAGE: prom/prometheus:v3.17.0
+  PROMETHEUS_STACK_VERSION: 96.5.0
+  TERRAFORM_VERSION: 1.17.3
+  CHART: infra/helm/pulsemesh
+
+jobs:
+  static:
+    name: Chart, rules and Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: Lint and render the chart
+        run: |
+          production=(--set authentication.authority=https://issuer.example
+            --set authentication.audience=pulsemesh --set authentication.tokenUse=access)
+          helm lint "$CHART" --strict "${production[@]}"
+          helm lint "$CHART" --strict --values "$CHART/values-dev.yaml" --values tests/kubernetes/values-ci.yaml
+          helm template pulsemesh "$CHART" "${production[@]}" > /dev/null
+          helm template other "$CHART" --values "$CHART/values-dev.yaml" > /dev/null
+      - name: Unsafe settings must not render
+        run: |
+          if helm template pulsemesh "$CHART"; then
+            echo "Production rendered without authentication settings" >&2
+            exit 1
+          fi
+          if helm template pulsemesh "$CHART" --set api.environment=Development; then
+            echo "Development rendered without allowDevelopmentAuthBypass" >&2
+            exit 1
+          fi
+      - name: Test the SLO rules
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            check rules infra/helm/pulsemesh/files/slo-rules.yaml
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            test rules infra/observability/tests/slo-rules.test.yaml
+      - name: Check Terraform without credentials
+        run: |
+          terraform fmt -check -recursive infra/terraform
+          terraform -chdir=infra/terraform/environments/aks-dev init -backend=false -input=false
+          terraform -chdir=infra/terraform/environments/aks-dev validate
+
+  kind:
+    name: Install, load, upgrade, roll back
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NAMESPACE: pulsemesh
+      # kind cannot load images that carry build attestations.
+      BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Build the service images
+        run: docker compose build api web live-gateway stream-processor ai
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: ${{ env.KIND_VERSION }}
+          cluster_name: pulsemesh
+          wait: 120s
+      - name: Load the images as two releases
+        # v1 and v2 hold the same code. The upgrade tests the rollout, not a
+        # change in behavior.
+        run: |
+          images=()
+          for service in api web live-gateway stream-processor ai; do
+            for tag in v1 v2; do
+              docker tag "pulsemesh-$service" "pulsemesh/$service:$tag"
+              images+=("pulsemesh/$service:$tag")
+            done
+          done
+          kind load docker-image --name pulsemesh "${images[@]}"
+      - name: Install metrics-server and the monitoring stack
+        run: |
+          kubectl apply -f "https://github.com/kubernetes-sigs/metrics-server/releases/download/$METRICS_SERVER_VERSION/components.yaml"
+          # kind's kubelet certificates are self-signed.
+          kubectl --namespace kube-system patch deployment metrics-server --type json --patch \
+            '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          bash infra/kubernetes/create-dev-secrets.sh "$NAMESPACE" monitoring
+          helm install monitoring oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
+            --version "$PROMETHEUS_STACK_VERSION" --namespace monitoring \
+            --values infra/observability/kube-prometheus-stack.yaml --wait --timeout 10m
+          kubectl --namespace kube-system rollout status deployment/metrics-server --timeout 3m
+      - name: Start PostgreSQL, Redis and Redpanda
+        run: |
+          kubectl --namespace "$NAMESPACE" apply -f infra/kubernetes/dev-dependencies.yaml -f infra/observability/redpanda-servicemonitor.yaml
+          kubectl --namespace "$NAMESPACE" rollout status statefulset/postgres --timeout 5m
+          kubectl --namespace "$NAMESPACE" rollout status statefulset/redpanda --timeout 5m
+          kubectl --namespace "$NAMESPACE" rollout status deployment/redis --timeout 5m
+          kubectl --namespace "$NAMESPACE" wait --for=condition=Complete job/create-topics --timeout 5m
+      - name: Install the chart (revision 1)
+        run: |
+          helm install pulsemesh "$CHART" --namespace "$NAMESPACE" \
+            --values "$CHART/values-dev.yaml" --values tests/kubernetes/values-ci.yaml \
+            --set image.tag=v1 --wait --timeout 5m
+      - name: Smoke test
+        run: bash tests/kubernetes/smoke.sh "$NAMESPACE"
+      - name: Operator access is limited
+        run: |
+          can() { kubectl --namespace "$NAMESPACE" auth can-i "$@" --as system:serviceaccount:pulsemesh:ci-operator || true; }
+          test "$(can list pods)" = yes
+          test "$(can get pods --subresource=log)" = yes
+          test "$(can patch deployments --subresource=scale)" = yes
+          test "$(can patch deployments)" = no
+          test "$(can get secrets)" = no
+          test "$(can create pods --subresource=exec)" = no
+      - name: Load test
+        run: |
+          set -o pipefail
+          bash tests/kubernetes/check-slo-metrics.sh monitoring --wait-for-api
+          bash tests/kubernetes/load-test.sh "$NAMESPACE" | tee load-test.txt
+      - name: Autoscaler and SLO metrics work
+        run: |
+          set -o pipefail
+          kubectl --namespace "$NAMESPACE" wait --for=condition=ScalingActive hpa/pulsemesh-api hpa/pulsemesh-live-gateway --timeout 3m
+          kubectl --namespace "$NAMESPACE" get hpa | tee hpa.txt
+          bash tests/kubernetes/check-slo-metrics.sh monitoring | tee slo.txt
+      - name: Write the results to the run summary
+        run: |
+          {
+            echo "Measured on a shared CI runner. Not a production baseline."
+            for name in load-test hpa slo; do
+              echo "### $name"
+              echo '```text'
+              tail -n 60 "$name.txt"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upgrade (revision 2)
+        run: |
+          helm upgrade pulsemesh "$CHART" --namespace "$NAMESPACE" --reset-then-reuse-values \
+            --set image.tag=v2 --wait --timeout 5m
+          test "$(kubectl --namespace "$NAMESPACE" get deployment pulsemesh-api --output jsonpath='{.spec.template.spec.containers[0].image}')" = pulsemesh/api:v2
+          SKIP_PIPELINE=1 bash tests/kubernetes/smoke.sh "$NAMESPACE"
+      - name: Broken upgrade (revision 3) must fail without an outage
+        run: |
+          if helm upgrade pulsemesh "$CHART" --namespace "$NAMESPACE" --reset-then-reuse-values \
+            --set image.tag=does-not-exist --wait --timeout 90s; then
+            echo "An upgrade to a missing image was reported as successful" >&2
+            exit 1
+          fi
+          kubectl --namespace "$NAMESPACE" get pods
+          SKIP_PIPELINE=1 bash tests/kubernetes/smoke.sh "$NAMESPACE"
+      - name: Roll back to revision 2
+        run: |
+          helm rollback pulsemesh 2 --namespace "$NAMESPACE" --wait --timeout 5m
+          helm history pulsemesh --namespace "$NAMESPACE"
+          test "$(helm status pulsemesh --namespace "$NAMESPACE" --output json | jq --raw-output .info.status)" = deployed
+          test "$(kubectl --namespace "$NAMESPACE" get deployment pulsemesh-api --output jsonpath='{.spec.template.spec.containers[0].image}')" = pulsemesh/api:v2
+          # The load test left a backlog. Check the pipeline once it is idle.
+          set -o pipefail
+          bash tests/kubernetes/wait-for-pipeline.sh "$NAMESPACE" | tee drain.txt
+          { echo "### pipeline drain after the load test"; echo '```text'; tail -n 5 drain.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bash tests/kubernetes/smoke.sh "$NAMESPACE"
+      - name: Production mode refuses requests without a token
+        run: |
+          helm upgrade pulsemesh "$CHART" --namespace "$NAMESPACE" --reset-then-reuse-values \
+            --set api.environment=Production --set api.allowDevelopmentAuthBypass=false \
+            --set authentication.authority=https://issuer.example --set authentication.audience=pulsemesh \
+            --set authentication.tokenUse=access --wait --timeout 5m
+          code="$(kubectl --namespace "$NAMESPACE" exec smoke-client -- curl --silent --output /dev/null \
+            --write-out '%{http_code}' --header 'X-Tenant-Id: smoke-a' http://pulsemesh-api:8080/api/v1/incidents)"
+          test "$code" = 401
+      - name: Show the cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods --all-namespaces --output wide
+          kubectl get events --all-namespaces --sort-by .lastTimestamp | tail -n 60
+          for pod in $(kubectl --namespace "$NAMESPACE" get pods --output name); do
+            echo "--- $pod"
+            kubectl --namespace "$NAMESPACE" logs "$pod" --all-containers --tail 40 || true
+            # Only a container that restarted has a previous log.
+            if previous="$(kubectl --namespace "$NAMESPACE" logs "$pod" --all-containers --previous --tail 40 2>/dev/null)"; then
+              echo "--- $pod, previous container"
+              echo "$previous"
+            fi
+          done
+          helm history pulsemesh --namespace "$NAMESPACE" || true

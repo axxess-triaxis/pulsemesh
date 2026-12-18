@@ -1,0 +1,232 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $prefix := include "pulsemesh.fullname" . | trunc 45 | trimSuffix "-" }}
+# Base policy: deny everything to and from this release, except DNS lookups.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-default-deny
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-api
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  policyTypes: ["Ingress", "Egress"]
+  {{- if or .Values.web.enabled $np.extraIngressFrom }}
+  ingress:
+    - from:
+        {{- if .Values.web.enabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: web
+        {{- end }}
+        {{- with $np.extraIngressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: 8080
+  {{- end }}
+  egress:
+    - to:
+        {{- toYaml $np.dependencies.postgres.to | nindent 8 }}
+      ports:
+        - port: {{ $np.dependencies.postgres.port }}
+    - to:
+        {{- toYaml $np.dependencies.kafka.to | nindent 8 }}
+      ports:
+        - port: {{ $np.dependencies.kafka.port }}
+    {{- if .Values.otelCollector.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: otel-collector
+      ports:
+        - port: 4317
+    {{- end }}
+    {{- if ne .Values.api.environment "Development" }}
+    # Signing keys from the identity provider. The cloud metadata address, which
+    # hands out node credentials, stays blocked.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["169.254.169.254/32"]
+      ports:
+        - port: 443
+    {{- end }}
+{{- if .Values.web.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-web
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: web
+  policyTypes: ["Ingress", "Egress"]
+  {{- with $np.extraIngressFrom }}
+  ingress:
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 8080
+  {{- end }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: api
+      ports:
+        - port: 8080
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: live-gateway
+      ports:
+        - port: 8082
+{{- end }}
+{{- if .Values.liveGateway.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-live-gateway
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: live-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: live-gateway
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: web
+        {{- with $np.extraIngressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: 8082
+  egress:
+    - to:
+        {{- toYaml $np.dependencies.kafka.to | nindent 8 }}
+      ports:
+        - port: {{ $np.dependencies.kafka.port }}
+    - to:
+        {{- toYaml $np.dependencies.redis.to | nindent 8 }}
+      ports:
+        - port: {{ $np.dependencies.redis.port }}
+{{- end }}
+{{- if .Values.streamProcessor.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-stream-processor
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stream-processor
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: stream-processor
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to:
+        {{- toYaml $np.dependencies.kafka.to | nindent 8 }}
+      ports:
+        - port: {{ $np.dependencies.kafka.port }}
+{{- end }}
+{{- if and .Values.ai.enabled $np.extraIngressFrom }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-ai
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ai
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: ai
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        {{- toYaml $np.extraIngressFrom | nindent 8 }}
+      ports:
+        - port: 8000
+{{- end }}
+{{- if .Values.otelCollector.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $prefix }}-otel-collector
+  labels:
+    {{- include "pulsemesh.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-collector
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: otel-collector
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: api
+      ports:
+        - port: 4317
+    {{- with $np.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 8889
+    {{- end }}
+{{- end }}
+{{- end }}

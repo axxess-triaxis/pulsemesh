@@ -12,6 +12,11 @@ and static control-room container. This avoids operating a Kubernetes control
 plane while retaining the existing container boundaries. Keep the Helm chart
 as an option for teams that already operate Kubernetes.
 
+A separate development environment on AKS, for Kubernetes practice with
+synthetic data, is defined in `infra/terraform/environments/aks-dev` and
+described in `docs/KUBERNETES_RUNBOOK.md`. It does not change this production
+target or meet the gates below.
+
 - Route public HTTPS through CloudFront and AWS WAF to an Application Load
   Balancer. Route `/api/*` to the .NET API, `/ws` to the Go gateway, and `/` to
   the control room. Use ACM certificates and Route 53 only after a domain is

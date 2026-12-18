@@ -94,7 +94,8 @@ The backlog in `docs/IMPLEMENTATION_PLAN.md` is the authoritative delivery
 sequence. Authentication/OIDC, production tenant isolation, complete audit
 workflows, AI retrieval, Apache Iceberg jobs, cross-service tracing, deployment
 hardening, and measured production SLOs are not yet complete.
-See `docs/DEPLOYMENT_PLAN.md` for the recommended AWS target architecture,
+See `docs/KUBERNETES_RUNBOOK.md` for the AKS development environment and
+`docs/DEPLOYMENT_PLAN.md` for the recommended AWS target architecture,
 release gates, and staged path to production.
 
 ## License

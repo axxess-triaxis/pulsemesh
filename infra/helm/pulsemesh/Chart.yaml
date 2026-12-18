@@ -2,5 +2,7 @@ apiVersion: v2
 name: pulsemesh
 description: PulseMesh incident operations services
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"
+# 1.30 is the first version where the preStop sleep action is on by default.
+kubeVersion: ">=1.30.0-0"

@@ -19,6 +19,9 @@
 crash.log
 terraform.tfvars
 terraform.tfvars.json
+*.auto.tfvars
+*.tfplan
+backend.hcl
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

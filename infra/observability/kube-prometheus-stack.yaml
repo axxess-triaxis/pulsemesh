@@ -1,0 +1,48 @@
+# Values for the prometheus-community/kube-prometheus-stack chart, sized for the
+# small development cluster. Used by CI and by docs/KUBERNETES_RUNBOOK.md.
+#
+# Metrics are kept in temporary pod storage and lost when the Prometheus pod
+# is replaced. Three days of history is enough for every alert window, but not to
+# report on the 30-day objectives in docs/SLOS.md.
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 2GB
+    # Read rules and monitors from every namespace, not only this release's.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+
+# No receiver is set up: alerts are visible in Prometheus and Alertmanager, but
+# nobody is notified until you add one.
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+
+# AKS and kind do not expose these control plane components.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

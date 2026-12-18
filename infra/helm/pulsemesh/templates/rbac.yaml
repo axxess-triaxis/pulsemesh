@@ -1,0 +1,68 @@
+{{- if .Values.serviceAccount.create }}
+{{- $enabled := dict
+  "api" true
+  "web" .Values.web.enabled
+  "live-gateway" .Values.liveGateway.enabled
+  "stream-processor" .Values.streamProcessor.enabled
+  "ai" .Values.ai.enabled
+  "otel-collector" .Values.otelCollector.enabled }}
+{{- range $component, $on := $enabled }}
+{{- if $on }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "pulsemesh.componentName" (dict "root" $ "component" $component) }}
+  labels:
+    {{- include "pulsemesh.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+  {{- with $.Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- end }}
+{{- end }}
+{{- end }}
+{{- with .Values.rbac.operatorSubjects }}
+{{- $name := include "pulsemesh.componentName" (dict "root" $ "component" "operator") }}
+---
+# For people, not pods. It can look, read logs and scale. It cannot
+# read Secrets, change images, run commands in pods or delete. Kubernetes cannot limit
+# a Role by label, so it covers the whole namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pulsemesh.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  {{- toYaml . | nindent 2 }}
+{{- end }}

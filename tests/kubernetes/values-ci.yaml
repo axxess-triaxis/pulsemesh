@@ -1,0 +1,6 @@
+# Added to values-dev.yaml in CI so that the operator Role is created and tested.
+rbac:
+  operatorSubjects:
+    - kind: ServiceAccount
+      name: ci-operator
+      namespace: pulsemesh
