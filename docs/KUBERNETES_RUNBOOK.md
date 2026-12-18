@@ -169,13 +169,19 @@ Sign in at `http://localhost:3000` as `admin` and open **PulseMesh SLOs**.
 ## Load test
 
 ```sh
+bash tests/kubernetes/check-slo-metrics.sh monitoring --wait-for-api
 bash tests/kubernetes/load-test.sh pulsemesh
 kubectl --namespace pulsemesh get hpa
 bash tests/kubernetes/check-slo-metrics.sh monitoring
+bash tests/kubernetes/wait-for-pipeline.sh pulsemesh
 ```
 
-Run it only against this environment. Record the k6 summary, the number of API
-pods and the node size in the [Run log](#run-log).
+Run it only against this environment. The first command waits until Prometheus
+has API request metrics: `rate()` cannot see traffic that is already in a
+counter's first sample. The last one waits until the outbox and the stream
+processor have caught up, and prints how long that took. Record the k6 summary,
+the number of API pods, the drain time and the node size in the
+[Run log](#run-log).
 
 ## Scale
 

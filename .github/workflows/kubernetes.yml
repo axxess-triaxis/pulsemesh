@@ -185,6 +185,10 @@ jobs:
           helm history pulsemesh --namespace "$NAMESPACE"
           test "$(helm status pulsemesh --namespace "$NAMESPACE" --output json | jq --raw-output .info.status)" = deployed
           test "$(kubectl --namespace "$NAMESPACE" get deployment pulsemesh-api --output jsonpath='{.spec.template.spec.containers[0].image}')" = pulsemesh/api:v2
+          # The load test left a backlog. Check the pipeline once it is idle.
+          set -o pipefail
+          bash tests/kubernetes/wait-for-pipeline.sh "$NAMESPACE" | tee drain.txt
+          { echo "### pipeline drain after the load test"; echo '```text'; tail -n 5 drain.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           bash tests/kubernetes/smoke.sh "$NAMESPACE"
       - name: Production mode refuses requests without a token
         run: |
