@@ -48,6 +48,17 @@ on 2026-12-17. One node.
   the forecast passes 100%. **It does not stop anything**, and cost data can be
   many hours late.
 
+### Registry access
+
+The registry is Basic and reachable from the internet, although every pull and
+push needs Entra ID sign-in, and the admin account is off. The owner chose this
+on 2026-12-18 because the cluster is short-lived and for development. Making it
+private needs the Premium tier and a private endpoint: about $58 a month at the
+prices above, against $5. Pushes from a laptop and `az acr build` would then
+need extra networking, such as a VPN or a dedicated build agent pool. Static
+analysis flags the public endpoint; that finding is known and accepted for this
+environment, not for production.
+
 ## Before you start
 
 - An Azure subscription, with the Owner role or equivalent. Terraform creates
