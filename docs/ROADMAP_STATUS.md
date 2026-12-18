@@ -24,7 +24,7 @@ Where a bullet covers several things with different statuses, it is split.
 | 3. Control room | 2 | 0 | 0 | 4 |
 | 4. Live delivery | 1 | 2 | 0 | 2 |
 | 5. Stream processing | 2 | 0 | 0 | 4 |
-| 6. Production practices | 2 | 6 | 0 | 5 |
+| 6. Production practices | 3 | 5 | 0 | 5 |
 
 Counts are per split item, so they add up to more than the number of bullets.
 
