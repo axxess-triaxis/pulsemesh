@@ -12,6 +12,18 @@ kubectl --namespace "$monitoring" port-forward svc/prometheus-operated "$port:90
 forward=$!
 trap 'kill "$forward" 2>/dev/null || true' EXIT
 
+# Prints what Prometheus can see, to tell a missing scrape from a wrong name.
+diagnose() {
+  echo "--- scrape targets in the pulsemesh namespace" >&2
+  curl --silent "http://127.0.0.1:$port/api/v1/targets?state=active" |
+    jq --raw-output '.data.activeTargets[] | select(.labels.namespace == "pulsemesh")
+      | "\(.scrapePool) \(.health) \(.lastError)"' >&2 || true
+  echo "--- HTTP server series, first 20" >&2
+  curl --silent --get "http://127.0.0.1:$port/api/v1/series" \
+    --data-urlencode 'match[]={__name__=~"http_server.*"}' |
+    jq --compact-output '.data[:20][]' >&2 || true
+}
+
 value() {
   curl --silent --get "http://127.0.0.1:$port/api/v1/query" --data-urlencode "query=$1" |
     jq --raw-output '.data.result[0].value[1] // empty' 2>/dev/null || true
@@ -31,6 +43,7 @@ for name in \
   done
   if [[ -z "$result" ]]; then
     echo "FAIL no value for $name after three minutes" >&2
+    diagnose
     exit 1
   fi
   echo "ok   $name = $result"
