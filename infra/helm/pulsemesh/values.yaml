@@ -161,6 +161,10 @@ ai:
 otelCollector:
   enabled: false
   image: otel/opentelemetry-collector-contrib:0.120.0
+  # How often the API sends metrics, in milliseconds. The SDK default is 60000;
+  # 15000 matches the scrape interval, so a short burst of traffic is not folded
+  # into a counter's first sample, which rate() cannot see.
+  metricExportIntervalMs: 15000
   resources:
     requests:
       cpu: 50m

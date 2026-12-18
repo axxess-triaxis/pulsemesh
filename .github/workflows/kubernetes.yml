@@ -145,6 +145,7 @@ jobs:
       - name: Load test
         run: |
           set -o pipefail
+          bash tests/kubernetes/check-slo-metrics.sh monitoring --wait-for-api
           bash tests/kubernetes/load-test.sh "$NAMESPACE" | tee load-test.txt
       - name: Autoscaler and SLO metrics work
         run: |

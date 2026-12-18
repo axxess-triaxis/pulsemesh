@@ -2,7 +2,10 @@
 # Checks that Prometheus loaded the SLO rules and has real values for them, and
 # prints the values. Run it soon after load-test.sh.
 #
-# Usage: check-slo-metrics.sh [monitoring-namespace]
+# Usage: check-slo-metrics.sh [monitoring-namespace] [--wait-for-api]
+# With --wait-for-api it only waits until Prometheus has API request metrics.
+# Run it that way before a load test: rate() ignores traffic that arrives
+# before a counter's first sample.
 set -euo pipefail
 
 monitoring="${1:-monitoring}"
@@ -40,6 +43,20 @@ value() {
   curl --silent --get "http://127.0.0.1:$port/api/v1/query" --data-urlencode "query=$1" |
     jq --raw-output '.data.result[0].value[1] // empty' 2>/dev/null || true
 }
+
+if [[ "${2:-}" == --wait-for-api ]]; then
+  series='count(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*"})'
+  for _ in $(seq 1 36); do
+    if [[ -n "$(value "$series")" ]]; then
+      echo "ok   Prometheus has API request metrics"
+      exit 0
+    fi
+    sleep 5
+  done
+  echo "FAIL Prometheus has no API request metrics after three minutes" >&2
+  diagnose
+  exit 1
+fi
 
 for name in \
   pulsemesh:api_errors:ratio_rate5m \
