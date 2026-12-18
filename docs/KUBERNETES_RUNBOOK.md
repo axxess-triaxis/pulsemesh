@@ -13,8 +13,8 @@ port-forward`. The production plan is still `docs/DEPLOYMENT_PLAN.md`.
 | What | How | Result |
 |---|---|---|
 | Chart lint and rendering, SLO rule tests, Terraform `fmt` and `validate` | On a laptop, 2026-12-17 | Passed |
-| The same checks in CI | `static` job in `.github/workflows/kubernetes.yml` | **Not run yet** |
-| Install, smoke test, network policy, operator access, load test, autoscaler and SLO metrics, upgrade, failed upgrade, rollback, sign-in in Production mode | `kind` job in the same workflow, on a throwaway cluster | **Not run yet** |
+| The same checks in CI | `static` job in `.github/workflows/kubernetes.yml` | Passed, 2026-12-18, [run 50200738119](https://github.com/axxess-triaxis/pulsemesh/actions/runs/50200738119) |
+| Install, smoke test, network policy, operator access, load test, autoscaler and SLO metrics, upgrade, failed upgrade, rollback, sign-in in Production mode | `kind` job in the same workflow, on a throwaway cluster | Passed, 2026-12-18, same run. See the [Run log](#run-log) |
 | Anything on AKS, including `terraform plan` | The steps below | **Not run yet** |
 
 Update this table, and add real runs to the [Run log](#run-log), when that
@@ -294,4 +294,28 @@ the rest. The state storage account stays, for cents a month; delete
 
 | Date | Where | Commit | What ran | Result |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-18 | kind v0.33.0 (Kubernetes 1.37.0), one node on a GitHub-hosted runner, [run 50200738119](https://github.com/axxess-triaxis/pulsemesh/actions/runs/50200738119) | `d29b4f0` | Every step of the `kind` job | Passed. Numbers below |
+
+Numbers from that run. They come from a shared CI runner, so they are not a
+production baseline:
+
+- k6, 5 virtual users for 30 seconds: 19,826 requests, 660.8 a second, 0
+  failed. Latency median 4.53 ms, p95 16.79 ms, maximum 279 ms.
+- The API autoscaler went from 2 to 3 pods at 289% of its CPU request (target
+  70%, maximum 4).
+- Prometheus straight after the load: error ratio 0, slow-request ratio 0,
+  processor backlog 595 events, all 19 SLO rules healthy.
+- Upgrade to revision 2 passed the smoke test. The upgrade to a missing image
+  failed after 90 seconds while the old pods kept serving, and the smoke test
+  passed during it. `helm rollback` to revision 2 succeeded.
+- After the rollback the outbox was empty, but the stream processor's group was
+  36,586 events behind. It drained in 195 seconds, about 190 events a second.
+  That is about 1.8 events per incident created, which fits the duplicate
+  publishing by several API pods described in pull request 13; this run does
+  not prove it.
+- With `api.environment=Production`, a request without a token got 401.
+
+Earlier runs of the same job found three faults, fixed before this run: the
+topic Job used an `rpk` option that does not exist; the API sent metrics every
+60 seconds, so its first export already held the whole load test and `rate()`
+saw nothing; and the last pipeline check ran before the backlog had drained.

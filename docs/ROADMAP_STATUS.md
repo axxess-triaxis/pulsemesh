@@ -238,8 +238,10 @@ opens a WebSocket.
 
 - Load tests: **Built without tests.** `tests/load/incident-submission.js` is
   a k6 script with thresholds. The `kind` job in
-  `.github/workflows/kubernetes.yml` is set up to run it in a cluster, but that
-  workflow has not run yet. There is no recorded baseline.
+  `.github/workflows/kubernetes.yml` ran it in a cluster on 2026-12-18:
+  19,826 requests in 30 seconds, 0 failed, p95 16.79 ms. That is a shared CI
+  runner, not a production baseline. See the Run log in
+  `docs/KUBERNETES_RUNBOOK.md`.
 - Failure injection: **Missing.**
 
 **Add CI, container builds, and deployment manifests**
@@ -248,13 +250,14 @@ opens a WebSocket.
   api, gateway, stream-processor, web, and compose. CodeQL is in
   `.github/workflows/codeql.yml` from PR #3, if merged.
 - Container builds: **Built without tests.** Each app and service has a
-  `Dockerfile`. The `kind` job builds all five images, but has not run yet.
-- Deployment manifests: **Built without tests.** The Helm chart covers the API,
+  `Dockerfile`. The `kind` job built all five images and ran them on
+  2026-12-18.
+- Deployment manifests: **Built + tested.** The Helm chart covers the API,
   control room, gateway, processor, AI service and telemetry collector, with
   autoscaling, disruption budgets, network policies, service accounts, SLO
   rules and a dashboard. `.github/workflows/kubernetes.yml` lints it, installs
-  it on kind, tests an upgrade and rolls back a broken one. Change this to
-  **Built + tested** after that workflow first passes.
+  it on kind, tests an upgrade and rolls back a broken one. It first passed on
+  2026-12-18.
 - Managed cluster: **Built without tests.**
   `infra/terraform/environments/aks-dev` defines an AKS cluster, a registry and
   a budget alert. It has never been applied. See `docs/KUBERNETES_RUNBOOK.md`.
