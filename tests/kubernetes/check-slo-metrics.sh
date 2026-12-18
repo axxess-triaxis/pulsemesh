@@ -14,10 +14,22 @@ trap 'kill "$forward" 2>/dev/null || true' EXIT
 
 # Prints what Prometheus can see, to tell a missing scrape from a wrong name.
 diagnose() {
-  echo "--- scrape targets in the pulsemesh namespace" >&2
+  echo "--- scrape targets" >&2
   curl --silent "http://127.0.0.1:$port/api/v1/targets?state=active" |
-    jq --raw-output '.data.activeTargets[] | select(.labels.namespace == "pulsemesh")
+    jq --raw-output '.data.activeTargets[] | select(.scrapePool | test("pulsemesh|redpanda"))
       | "\(.scrapePool) \(.health) \(.lastError)"' >&2 || true
+  echo "--- SLO rule groups: health, last error, last evaluation" >&2
+  curl --silent "http://127.0.0.1:$port/api/v1/rules" |
+    jq --raw-output '.data.groups[] | select(.name | startswith("pulsemesh-")) | .file as $f | .rules[]
+      | "\($f) \(.name) \(.health) \(.lastError // "") \(.lastEvaluation)"' >&2 || true
+  echo "--- parts of the API error ratio, evaluated directly" >&2
+  for query in \
+    'sum(rate(http_server_request_duration_seconds_count{job="pulsemesh-api"}[5m]))' \
+    'sum by (http_route, http_response_status_code) (rate(http_server_request_duration_seconds_count{job="pulsemesh-api",http_route=~"/?api/v1/.*"}[5m]))'; do
+    echo "$query" >&2
+    curl --silent --get "http://127.0.0.1:$port/api/v1/query" --data-urlencode "query=$query" |
+      jq --compact-output '.data.result // .error' >&2 || true
+  done
   echo "--- HTTP server series, first 20" >&2
   curl --silent --get "http://127.0.0.1:$port/api/v1/series" \
     --data-urlencode 'match[]={__name__=~"http_server.*"}' |
