@@ -23,8 +23,10 @@ spec:
         requests:
           cpu: 10m
           memory: 16Mi
+          ephemeral-storage: 8Mi
         limits:
           memory: 64Mi
+          ephemeral-storage: 32Mi
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -52,8 +54,10 @@ spec:
         requests:
           cpu: 10m
           memory: 16Mi
+          ephemeral-storage: 8Mi
         limits:
           memory: 64Mi
+          ephemeral-storage: 32Mi
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true

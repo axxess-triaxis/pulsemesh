@@ -22,6 +22,11 @@ resource "azurerm_resource_group" "this" {
   tags     = module.metadata.common_tags
 }
 
+# The registry keeps its public endpoint; pulls and pushes still need Entra ID
+# sign-in. The owner chose this on 2026-12-18 for a short-lived development
+# cluster: closing it needs the Premium tier and a private endpoint, about $58
+# a month instead of $5, and then laptop pushes and `az acr build` need extra
+# networking. See "Registry access" in docs/KUBERNETES_RUNBOOK.md.
 resource "azurerm_container_registry" "this" {
   name                = var.registry_name
   resource_group_name = azurerm_resource_group.this.name

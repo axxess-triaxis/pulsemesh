@@ -145,6 +145,7 @@ jobs:
       - name: Load test
         run: |
           set -o pipefail
+          bash tests/kubernetes/check-slo-metrics.sh monitoring --wait-for-api
           bash tests/kubernetes/load-test.sh "$NAMESPACE" | tee load-test.txt
       - name: Autoscaler and SLO metrics work
         run: |
@@ -184,6 +185,10 @@ jobs:
           helm history pulsemesh --namespace "$NAMESPACE"
           test "$(helm status pulsemesh --namespace "$NAMESPACE" --output json | jq --raw-output .info.status)" = deployed
           test "$(kubectl --namespace "$NAMESPACE" get deployment pulsemesh-api --output jsonpath='{.spec.template.spec.containers[0].image}')" = pulsemesh/api:v2
+          # The load test left a backlog. Check the pipeline once it is idle.
+          set -o pipefail
+          bash tests/kubernetes/wait-for-pipeline.sh "$NAMESPACE" | tee drain.txt
+          { echo "### pipeline drain after the load test"; echo '```text'; tail -n 5 drain.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           bash tests/kubernetes/smoke.sh "$NAMESPACE"
       - name: Production mode refuses requests without a token
         run: |
@@ -199,8 +204,13 @@ jobs:
         run: |
           kubectl get pods --all-namespaces --output wide
           kubectl get events --all-namespaces --sort-by .lastTimestamp | tail -n 60
-          for component in api web live-gateway stream-processor ai otel-collector; do
-            echo "--- $component"
-            kubectl --namespace "$NAMESPACE" logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 40 || true
+          for pod in $(kubectl --namespace "$NAMESPACE" get pods --output name); do
+            echo "--- $pod"
+            kubectl --namespace "$NAMESPACE" logs "$pod" --all-containers --tail 40 || true
+            # Only a container that restarted has a previous log.
+            if previous="$(kubectl --namespace "$NAMESPACE" logs "$pod" --all-containers --previous --tail 40 2>/dev/null)"; then
+              echo "--- $pod, previous container"
+              echo "$previous"
+            fi
           done
           helm history pulsemesh --namespace "$NAMESPACE" || true
